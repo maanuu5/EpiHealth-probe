@@ -1,0 +1,284 @@
+{
+  "version": "1.0.0",
+  "description": "Deterministic preventive health and vegetarian-friendly Indian dietary/hydration rules for EpiHealth Stage 1.",
+  "rules": [
+    {
+      "rule_id": "AQI_GOOD_BASELINE",
+      "title": "Good Air Quality",
+      "category": "air_quality",
+      "severity": "SAFE",
+      "conditions": {
+        "cpcb_aqi_min": 0,
+        "cpcb_aqi_max": 50
+      },
+      "precautions": [
+        "Air quality is satisfactory for normal outdoor activity; keep routine hydration."
+      ],
+      "dietary_hydration_guidance": [
+        "Maintain balanced daily hydration with plain water and seasonal fruits/vegetables."
+      ],
+      "reference_basis": [
+        "CPCB National AQI Advisory (0-50 Good)"
+      ]
+    },
+    {
+      "rule_id": "AQI_SATISFACTORY_SENSITIVE",
+      "title": "Satisfactory Air Quality — Sensitive Group Care",
+      "category": "air_quality",
+      "severity": "CAUTION",
+      "conditions": {
+        "cpcb_aqi_min": 51,
+        "cpcb_aqi_max": 100
+      },
+      "precautions": [
+        "Sensitive individuals (asthma, COPD, elderly, children) should monitor respiratory symptoms during prolonged outdoor exertion."
+      ],
+      "dietary_hydration_guidance": [
+        "Include vitamin C-rich foods (amla, guava, lemon/mosambi) and warm fluids such as tulsi-ginger water."
+      ],
+      "reference_basis": [
+        "CPCB National AQI Advisory (51-100 Satisfactory)",
+        "ICMR-NIN Dietary Guidelines for Indians"
+      ]
+    },
+    {
+      "rule_id": "AQI_MODERATE_UNHEALTHY",
+      "title": "Moderately Polluted Air — Respiratory Precaution",
+      "category": "air_quality",
+      "severity": "UNHEALTHY",
+      "conditions": {
+        "cpcb_aqi_min": 101,
+        "cpcb_aqi_max": 200
+      },
+      "precautions": [
+        "Reduce prolonged or heavy outdoor exertion near busy roads; wear a well-fitted N95/KN95 mask in traffic.",
+        "People with asthma, heart disease, children, and older adults should prefer indoor or low-traffic hours."
+      ],
+      "dietary_hydration_guidance": [
+        "Prioritize antioxidant-rich vegetarian foods: amla (Indian gooseberry), citrus fruits, turmeric milk (haldi doodh) or warm turmeric-pepper infusion, and a small portion of jaggery with ginger to soothe airway irritation."
+      ],
+      "reference_basis": [
+        "CPCB National AQI Advisory (101-200 Moderately Polluted)",
+        "ICMR-NIN Antioxidant & Micronutrient Guidance"
+      ]
+    },
+    {
+      "rule_id": "AQI_POOR_UNHEALTHY",
+      "title": "Poor Air Quality — High Particulate Exposure",
+      "category": "air_quality",
+      "severity": "UNHEALTHY",
+      "conditions": {
+        "cpcb_aqi_min": 201,
+        "cpcb_aqi_max": 300
+      },
+      "precautions": [
+        "Wear a properly sealed N95 mask outdoors and avoid morning/evening roadside exercise.",
+        "Keep windows closed during peak traffic/inversion hours and use indoor air filtration if available."
+      ],
+      "dietary_hydration_guidance": [
+        "Increase dietary antioxidants and vitamin C/E: fresh amla, orange/sweet lime, spinach/methi, walnuts/flaxseeds (omega-3), turmeric, and warm ginger-tulsi decoction; stay well hydrated to support mucociliary clearance."
+      ],
+      "reference_basis": [
+        "CPCB National AQI Advisory (201-300 Poor)",
+        "ICMR-NIN Dietary Guidelines for Indians"
+      ]
+    },
+    {
+      "rule_id": "AQI_VERY_POOR_HIGH_RISK",
+      "title": "Very Poor / Severe Air Quality",
+      "category": "air_quality",
+      "severity": "HIGH_RISK",
+      "conditions": {
+        "cpcb_aqi_min": 301,
+        "cpcb_aqi_max": 500
+      },
+      "precautions": [
+        "Avoid outdoor physical exertion; stay indoors with windows sealed and run HEPA filtration where possible.",
+        "If outdoor travel is unavoidable, wear a fit-tested N95 respirator and minimize exposure duration."
+      ],
+      "dietary_hydration_guidance": [
+        "Focus on anti-inflammatory, antioxidant-dense warm vegetarian meals: moong dal khichdi with turmeric and ghee, steamed leafy greens, amla/citrus, roasted flaxseed/walnuts, and frequent warm water or tulsi-ginger tea."
+      ],
+      "reference_basis": [
+        "CPCB National AQI Advisory (301-500 Very Poor/Severe)",
+        "ICMR-NIN Dietary Guidelines for Indians"
+      ]
+    },
+    {
+      "rule_id": "HEAT_CAUTION_STRESS",
+      "title": "Elevated Heat Stress",
+      "category": "heat_uv",
+      "severity": "CAUTION",
+      "conditions": {
+        "apparent_temperature_c_min": 35.0,
+        "apparent_temperature_c_max": 39.99
+      },
+      "precautions": [
+        "Avoid direct sun exposure during peak afternoon hours (12:00-15:00) and wear light-colored, breathable cotton clothing.",
+        "Take shaded rest breaks during outdoor commutes."
+      ],
+      "dietary_hydration_guidance": [
+        "Hydrate proactively before thirst: nimbu-pani (lemon water with a pinch of rock salt/sugar), chaas (spiced buttermilk), tender coconut water, and hydrating seasonal produce like cucumber and watermelon."
+      ],
+      "reference_basis": [
+        "IMD / NDMA Heatwave Action Plan Guidelines",
+        "ICMR-NIN Hydration & Summer Nutrition Guidance"
+      ]
+    },
+    {
+      "rule_id": "HEAT_HIGH_RISK_HEATWAVE",
+      "title": "Severe Heat / Heatwave Hazard",
+      "category": "heat_uv",
+      "severity": "HIGH_RISK",
+      "conditions": {
+        "apparent_temperature_c_min": 40.0
+      },
+      "precautions": [
+        "High risk of heat exhaustion or heatstroke: remain indoors/shaded between 11:00 and 16:00 and halt strenuous outdoor labor.",
+        "Use wet-cloth cooling on neck/wrists and watch for dizziness, nausea, or confusion."
+      ],
+      "dietary_hydration_guidance": [
+        "Drink WHO-standard ORS or homemade oral rehydration (nimbu-pani with salt and sugar), chaas/buttermilk, kokum sherbet, or sattu sharbat; avoid caffeinated, alcoholic, or very heavy oily meals."
+      ],
+      "reference_basis": [
+        "IMD / NDMA Heatwave Guidelines",
+        "ICMR-NIN Fluid & Electrolyte Guidance"
+      ]
+    },
+    {
+      "rule_id": "UV_HIGH_EXPOSURE",
+      "title": "High UV Radiation",
+      "category": "heat_uv",
+      "severity": "CAUTION",
+      "conditions": {
+        "uv_index_min": 6.0
+      },
+      "precautions": [
+        "UV index is high (>=6): use broad-spectrum SPF 30+ sunscreen, UV-protective sunglasses, and a wide-brimmed hat or umbrella."
+      ],
+      "dietary_hydration_guidance": [
+        "Pair fluids with carotenoid- and vitamin C-rich foods (carrots, tomatoes, papaya, citrus) to support skin photoprotection."
+      ],
+      "reference_basis": [
+        "WHO / IMD UV Index Advisory"
+      ]
+    },
+    {
+      "rule_id": "MONSOON_WATERLOGGING_PRECIP",
+      "title": "Active Rain / Waterlogging Precaution",
+      "category": "monsoon_vector",
+      "severity": "CAUTION",
+      "conditions": {
+        "precipitation_mm_min": 2.5
+      },
+      "precautions": [
+        "Avoid wading through stagnant or waterlogged streets to reduce leptospirosis and skin-infection risk; dry feet thoroughly.",
+        "Prevent water accumulation in open containers around living spaces."
+      ],
+      "dietary_hydration_guidance": [
+        "Consume only boiled, filtered, or sealed drinking water and freshly cooked hot meals; avoid raw cut street salads/chutneys during active waterlogging."
+      ],
+      "reference_basis": [
+        "NVBDCP / MoHFW Monsoon & Waterborne Disease Advisory",
+        "ICMR-NIN Food Safety Guidance"
+      ]
+    },
+    {
+      "rule_id": "MONSOON_HUMID_VECTOR_RISK",
+      "title": "Humid Rain Vector-Breeding Conditions",
+      "category": "monsoon_vector",
+      "severity": "CAUTION",
+      "conditions": {
+        "precipitation_mm_min": 0.5,
+        "relative_humidity_pct_min": 75.0
+      },
+      "precautions": [
+        "Humid wet conditions favor mosquito breeding: wear full-sleeve clothing at dawn/dusk and apply DEET/picaridin or citronella repellent."
+      ],
+      "dietary_hydration_guidance": [
+        "Support immunity with warm, easily digestible vegetarian meals (ginger, garlic, turmeric, dal soups) and clean boiled/filtered fluids."
+      ],
+      "reference_basis": [
+        "NVBDCP Dengue/Malaria Prevention Guidelines"
+      ]
+    },
+    {
+      "rule_id": "COMPOUND_SMOG_AND_HEAT",
+      "title": "Compound Air Pollution and Heat Stress",
+      "category": "compound",
+      "severity": "HIGH_RISK",
+      "conditions": {
+        "cpcb_aqi_min": 150,
+        "apparent_temperature_c_min": 35.0
+      },
+      "precautions": [
+        "Dual cardiopulmonary and thermal load: avoid outdoor activity altogether; masks increase perceived heat strain, so stay indoors in cooled/filtered spaces."
+      ],
+      "dietary_hydration_guidance": [
+        "Combine electrolyte replenishment (ORS, nimbu-pani, chaas) with vitamin C/antioxidant foods (amla, citrus, cucumber); prefer room-temperature or mildly cool fluids rather than ice-cold drinks."
+      ],
+      "reference_basis": [
+        "CPCB AQI Advisory",
+        "IMD Heatwave Guidelines",
+        "ICMR-NIN Dietary Guidance"
+      ]
+    },
+    {
+      "rule_id": "GEOFENCE_PM_CORRIDOR",
+      "title": "Inside High-Traffic PM Corridor Hazard Zone",
+      "category": "geofence",
+      "severity": "UNHEALTHY",
+      "conditions": {
+        "hazard_zone_types_any": ["pm_corridor"]
+      },
+      "precautions": [
+        "You are inside a flagged high-traffic particulate corridor: minimize dwell time, keep vehicle windows closed on recirculate, and wear an N95 mask if walking."
+      ],
+      "dietary_hydration_guidance": [
+        "Increase vitamin C and anti-inflammatory intake (amla, citrus, turmeric, jaggery-ginger) after corridor transit."
+      ],
+      "reference_basis": [
+        "EpiHealth Geofence Hazard Protocol",
+        "CPCB Urban Corridor Advisory"
+      ]
+    },
+    {
+      "rule_id": "GEOFENCE_HEAT_ISLAND",
+      "title": "Inside Urban Heat-Island Hazard Zone",
+      "category": "geofence",
+      "severity": "CAUTION",
+      "conditions": {
+        "hazard_zone_types_any": ["heat_island"]
+      },
+      "precautions": [
+        "You are inside a flagged urban heat-island zone: microclimate temperatures may exceed ambient station readings—use shaded routes and carry water."
+      ],
+      "dietary_hydration_guidance": [
+        "Carry ORS, nimbu-pani, or chaas when transiting dense heat-island streets."
+      ],
+      "reference_basis": [
+        "EpiHealth Geofence Hazard Protocol",
+        "IMD Urban Heat-Island Advisory"
+      ]
+    },
+    {
+      "rule_id": "GEOFENCE_MONSOON_VECTOR",
+      "title": "Inside Monsoon Waterlogging & Vector-Risk Zone",
+      "category": "geofence",
+      "severity": "HIGH_RISK",
+      "conditions": {
+        "hazard_zone_types_any": ["monsoon_vector"]
+      },
+      "precautions": [
+        "You are inside a flagged waterlogging/vector-risk zone: reroute away from standing water, wear full-sleeve clothing, and use mosquito repellent."
+      ],
+      "dietary_hydration_guidance": [
+        "Drink strictly boiled or purified water, eat freshly cooked hot vegetarian meals, and include zinc/vitamin C-rich foods (citrus, pumpkin seeds, lentils) for immune support."
+      ],
+      "reference_basis": [
+        "EpiHealth Geofence Hazard Protocol",
+        "NVBDCP Vector-Borne Surveillance Advisory"
+      ]
+    }
+  ]
+}
