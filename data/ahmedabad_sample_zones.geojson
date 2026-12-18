@@ -1,0 +1,81 @@
+{
+  "type": "FeatureCollection",
+  "name": "ahmedabad_sample_hazard_zones",
+  "metadata": {
+    "is_synthetic_demo": true,
+    "disclaimer": "SYNTHETIC DEMO POLYGONS for Stage 1 on-device geofencing validation only. Not official CPCB/IMD/AMC surveillance boundaries.",
+    "city": "Ahmedabad",
+    "crs": "OGC:CRS84 (lon, lat)"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "ahd_demo_pm_corridor_01",
+        "name": "Navrangpura-Ashram Road High-Traffic PM Corridor (Synthetic Demo)",
+        "hazard_type": "pm_corridor",
+        "severity": "UNHEALTHY",
+        "is_synthetic_demo": true,
+        "description": "Synthetic demo polygon representing a congested arterial traffic corridor with elevated localized PM2.5/PM10 exposure."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [72.5480, 23.0300],
+            [72.5620, 23.0300],
+            [72.5620, 23.0430],
+            [72.5480, 23.0430],
+            [72.5480, 23.0300]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "ahd_demo_heat_island_02",
+        "name": "Central Walled City Urban Heat-Island Zone (Synthetic Demo)",
+        "hazard_type": "heat_island",
+        "severity": "CAUTION",
+        "is_synthetic_demo": true,
+        "description": "Synthetic demo polygon representing a high-density built-up area prone to elevated apparent temperatures and radiant heat."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [72.5650, 23.0160],
+            [72.5820, 23.0160],
+            [72.5820, 23.0320],
+            [72.5650, 23.0320],
+            [72.5650, 23.0160]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "ahd_demo_monsoon_vector_03",
+        "name": "Eastern Low-Lying Waterlogging & Vector-Risk Zone (Synthetic Demo)",
+        "hazard_type": "monsoon_vector",
+        "severity": "HIGH_RISK",
+        "is_synthetic_demo": true,
+        "description": "Synthetic demo polygon representing a low-lying urban pocket prone to monsoon waterlogging and Aedes/Anopheles vector breeding."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [72.5880, 23.0050],
+            [72.6080, 23.0050],
+            [72.6080, 23.0220],
+            [72.5880, 23.0220],
+            [72.5880, 23.0050]
+          ]
+        ]
+      }
+    }
+  ]
+}
