@@ -4,14 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "epihealth-probe"
-version = "0.1.0"
-description = "Stage 1 empirical environmental data probe and deterministic health/dietary advisory core for EpiHealth (GSoC 2027)."
+version = "0.2.0"
+description = "EpiHealth Ahmedabad Proof-of-Concept: FastAPI caching backend, multi-station CPCB AQI, Ahmedabad HAP alerts, GeoJSON geofencing, and deterministic health/dietary advisory."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "fastapi>=0.115.0",
     "httpx>=0.27.0",
     "pydantic>=2.7.0",
     "python-dotenv>=1.0.1",
+    "uvicorn[standard]>=0.30.0",
 ]
 
 [project.optional-dependencies]
