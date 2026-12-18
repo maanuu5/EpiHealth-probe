@@ -1,0 +1,117 @@
+{
+  "city_id": "ahmedabad",
+  "display_name": "Ahmedabad",
+  "state": "Gujarat",
+  "country": "India",
+  "timezone": "Asia/Kolkata",
+  "center": {
+    "latitude": 23.0225,
+    "longitude": 72.5714
+  },
+  "aqi_framework": "CPCB",
+  "geofence_file": "data/ahmedabad_sample_zones.geojson",
+  "station_pool": {
+    "radius_m": 25000,
+    "coverage_radius_km": 35.0,
+    "max_stations_discover": 100,
+    "max_stations_latest": 10,
+    "max_stations_hours": 4,
+    "aggregation_method": "idw",
+    "idw_min_distance_km": 1.0,
+    "freshness_hours": 6.0,
+    "stale_hours": 72.0,
+    "city_cache_ttl_seconds": 900,
+    "advisory_cache_ttl_seconds": 600
+  },
+  "heat_action_plan": {
+    "plan_name": "Ahmedabad Municipal Corporation (AMC) Heat Action Plan",
+    "metric": "daily_max_temperature_c",
+    "levels": [
+      {
+        "level": "WHITE",
+        "label": "No Heat Alert",
+        "severity": "SAFE",
+        "min_temp_c": null,
+        "max_temp_c": 41.0,
+        "precautions": [],
+        "dietary_hydration_guidance": []
+      },
+      {
+        "level": "YELLOW",
+        "label": "Hot Day Advisory",
+        "severity": "CAUTION",
+        "min_temp_c": 41.0,
+        "max_temp_c": 43.0,
+        "precautions": [
+          "AMC Yellow Hot Day Advisory (41.1-43.0 C): Avoid direct sun between 12:00 and 15:00, wear light breathable cotton clothing, and schedule outdoor errands early morning or evening."
+        ],
+        "dietary_hydration_guidance": [
+          "Pre-hydrate before stepping out with nimbu-pani (lemon water with a pinch of rock salt), chaas (buttermilk), or tender coconut water; eat water-rich seasonal produce such as cucumber and watermelon."
+        ]
+      },
+      {
+        "level": "ORANGE",
+        "label": "Heat Alert Day",
+        "severity": "UNHEALTHY",
+        "min_temp_c": 43.0,
+        "max_temp_c": 45.0,
+        "precautions": [
+          "AMC Orange Heat Alert Day (43.1-44.9 C): Strictly limit outdoor exertion from 11:00 to 16:00, take frequent shaded cooling breaks, and check on elderly neighbors or outdoor workers."
+        ],
+        "dietary_hydration_guidance": [
+          "Drink WHO-standard ORS or salted buttermilk (chaas), kokum/raw mango panna, or sattu sharbat every 30-45 minutes outdoors; avoid heavy fried meals, excess tea/coffee, and sugary sodas."
+        ]
+      },
+      {
+        "level": "RED",
+        "label": "Extreme Heat Alert Day",
+        "severity": "HIGH_RISK",
+        "min_temp_c": 45.0,
+        "max_temp_c": null,
+        "precautions": [
+          "AMC Red Extreme Heat Alert Day (>=45.0 C): Stay indoors in cooled/ventilated spaces during peak afternoon hours, halt strenuous outdoor work, and treat dizziness or confusion as a heatstroke emergency."
+        ],
+        "dietary_hydration_guidance": [
+          "Maintain continuous electrolyte intake (ORS, nimbu-pani with salt and sugar, chaas, coconut water) paired with light home-cooked vegetarian meals (moong dal khichdi, curd rice, hydrating vegetables)."
+        ]
+      }
+    ]
+  },
+  "official_alerts": {
+    "sachet_feed_url": "https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml",
+    "imd_rss_fallback_url": "https://cap-sources.s3.amazonaws.com/in-imd-en/rss.xml",
+    "area_keywords": ["ahmedabad", "ahmadabad", "gujarat", "gandhinagar"],
+    "cache_ttl_seconds": 1200,
+    "timeout_seconds": 4.0
+  },
+  "presets": [
+    {
+      "id": "ahmedabad_navrangpura",
+      "label": "Navrangpura (Ahmedabad Univ.)",
+      "latitude": 23.0369,
+      "longitude": 72.5542,
+      "note": "Near Ahmedabad University; overlaps synthetic high-traffic PM corridor demo zone."
+    },
+    {
+      "id": "ahmedabad_center",
+      "label": "Walled City / Center",
+      "latitude": 23.0225,
+      "longitude": 72.5714,
+      "note": "Central Ahmedabad; overlaps synthetic urban heat-island demo zone."
+    },
+    {
+      "id": "ahmedabad_eastern_demo",
+      "label": "Eastern Low-Lying Demo Zone",
+      "latitude": 23.0120,
+      "longitude": 72.5980,
+      "note": "Overlaps synthetic monsoon waterlogging / vector-risk demo zone."
+    },
+    {
+      "id": "ahmedabad_bopal_baseline",
+      "label": "Bopal (Western Suburb)",
+      "latitude": 23.0330,
+      "longitude": 72.4650,
+      "note": "Outside synthetic demo polygons; tests baseline city-wide air + heat logic."
+    }
+  ]
+}
