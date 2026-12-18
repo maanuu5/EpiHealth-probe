@@ -1,4 +1,4 @@
-"""Shared Pydantic schemas for Stage 1 probe and Stage 2 FastAPI reuse."""
+"""Shared Pydantic schemas for probe, FastAPI backend, and advisory outputs."""
 
 from __future__ import annotations
 
@@ -19,6 +19,13 @@ class SafetyStatus(str, Enum):
     CAUTION = "CAUTION"
     UNHEALTHY = "UNHEALTHY"
     HIGH_RISK = "HIGH_RISK"
+
+
+class HAPAlertLevel(str, Enum):
+    WHITE = "WHITE"
+    YELLOW = "YELLOW"
+    ORANGE = "ORANGE"
+    RED = "RED"
 
 
 SAFETY_SEVERITY_ORDER: dict[SafetyStatus, int] = {
@@ -63,6 +70,8 @@ class OpenAQStationSummary(BaseModel):
     freshness: FreshnessStatus = FreshnessStatus.INACTIVE
     sensor_map: dict[int, tuple[str, str]] = Field(default_factory=dict)
     readings: list[SensorReading] = Field(default_factory=list)
+    hourly_averages: dict[str, float] = Field(default_factory=dict)
+    hourly_sample_counts: dict[str, int] = Field(default_factory=dict)
 
 
 class PollutantInputs(BaseModel):
@@ -104,9 +113,39 @@ class WeatherObservation(BaseModel):
     temperature_c: float | None = None
     relative_humidity_pct: float | None = None
     apparent_temperature_c: float | None = None
+    daily_max_temperature_c: float | None = None
     precipitation_mm: float | None = None
     weather_code: int | None = None
     uv_index: float | None = None
+
+
+class HeatAlertStatus(BaseModel):
+    level: HAPAlertLevel
+    label: str
+    severity: SafetyStatus
+    daily_max_temperature_c: float | None = None
+    current_temperature_c: float | None = None
+    apparent_temperature_c: float | None = None
+    plan_name: str
+    threshold_description: str
+
+
+class OfficialAlertItem(BaseModel):
+    identifier: str | None = None
+    headline: str
+    published_at: str | None = None
+    link: str | None = None
+    matched_area: str | None = None
+
+
+class OfficialAlertStatus(BaseModel):
+    source: str
+    feed_url: str
+    status: str  # ACTIVE_ALERTS | NONE_ACTIVE | UNAVAILABLE
+    alerts: list[OfficialAlertItem] = Field(default_factory=list)
+    fallback_used: bool = False
+    note: str | None = None
+    cached: bool = False
 
 
 class MatchedHazardZone(BaseModel):
@@ -130,16 +169,30 @@ class AdvisoryResult(BaseModel):
 class ProvenanceRecord(BaseModel):
     air_quality_source: DataSourceType
     fallback_reason: str | None = None
+    aggregation_method: str | None = None
     openaq_stations_total: int = 0
     openaq_stations_fresh: int = 0
     openaq_stations_stale: int = 0
     openaq_stations_inactive: int = 0
+    stations_used_count: int = 0
+    used_station_ids: list[int] = Field(default_factory=list)
+    stations_skipped_stale_count: int = 0
+    stations_skipped_inactive_count: int = 0
+    readings_used_count: int = 0
+    readings_skipped_stale_count: int = 0
+    hours_endpoints_queried: int = 0
     openaq_queried_station_ids: list[int] = Field(default_factory=list)
     openaq_latency_ms: float | None = None
     open_meteo_aq_latency_ms: float | None = None
     open_meteo_weather_latency_ms: float | None = None
     open_meteo_us_aqi: int | None = None
     open_meteo_european_aqi: int | None = None
+    cache_hit: bool = False
+    city_pool_cache_hit: bool = False
+    distance_from_city_center_km: float | None = None
+    outside_city_coverage: bool = False
+    cached_at_utc: datetime | None = None
+    cache_ttl_seconds: int | None = None
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -149,6 +202,8 @@ class ProbeLocationReport(BaseModel):
     pollutants_used: PollutantInputs
     cpcb_aqi: CPCBAQIResult
     weather: WeatherObservation
+    heat_alert: HeatAlertStatus | None = None
+    official_alerts: OfficialAlertStatus | None = None
     advisory: AdvisoryResult
     provenance: ProvenanceRecord
     openaq_stations: list[OpenAQStationSummary] = Field(default_factory=list)
