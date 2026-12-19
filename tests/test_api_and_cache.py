@@ -242,8 +242,8 @@ def test_fastapi_endpoints_and_advisory_caching():
         assert counts["meteo"] == 1
         assert counts["sachet"] == 1
 
-        # Remote GPS coordinate (~950 km away) must bypass Ahmedabad pool & SACHET keywords
-        r_remote = client.get("/advisory?lat=30.2997&lon=78.0649&city=ahmedabad")
+        # Remote landmark coordinate (New Delhi, ~776 km away) must bypass Ahmedabad pool & SACHET keywords
+        r_remote = client.get("/advisory?lat=28.6139&lon=77.2090&city=ahmedabad")
         assert r_remote.status_code == 200
         remote_body = r_remote.json()
         assert remote_body["provenance"]["outside_city_coverage"] is True

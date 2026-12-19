@@ -555,10 +555,10 @@ def test_outside_city_coverage_radius_never_reuses_city_pool_cache():
         )
         assert prov_ahd.air_quality_source == DataSourceType.OPENAQ_GROUND
 
-        # Query Dehradun (~950 km away) against city=ahmedabad -> must NOT reuse Ahmedabad pool!
+        # Query New Delhi (~776 km away) against city=ahmedabad -> must NOT reuse Ahmedabad pool!
         poll_out, is_prov_out, _, prov_out, stations_out = resolve_environmental_data(
-            30.2997,
-            78.0649,
+            28.6139,
+            77.2090,
             openaq_client=oaq,
             open_meteo_client=om,
             city_config=city_cfg,
@@ -568,7 +568,7 @@ def test_outside_city_coverage_radius_never_reuses_city_pool_cache():
 
     assert openaq_calls == 1
     assert prov_out.outside_city_coverage is True
-    assert (prov_out.distance_from_city_center_km or 0.0) > 900.0
+    assert (prov_out.distance_from_city_center_km or 0.0) > 700.0
     assert prov_out.city_pool_cache_hit is False
     assert prov_out.stations_used_count == 0
     assert stations_out == []
