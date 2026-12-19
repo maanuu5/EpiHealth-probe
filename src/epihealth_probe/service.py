@@ -139,7 +139,7 @@ class AdvisoryService:
             )
             coord_label = (
                 f"Outside {city_cfg.display_name} coverage ({dist_str} away) "
-                f"— ({lat:.4f}, {lon:.4f})"
+                f"at ({lat:.4f}, {lon:.4f})"
             )
         else:
             official_alerts = self.sachet_client.fetch_city_alerts(city_cfg.official_alerts)

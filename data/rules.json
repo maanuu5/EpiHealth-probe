@@ -24,7 +24,7 @@
     },
     {
       "rule_id": "AQI_SATISFACTORY_SENSITIVE",
-      "title": "Satisfactory Air Quality — Sensitive Group Care",
+      "title": "Satisfactory Air Quality: Sensitive Group Care",
       "category": "air_quality",
       "severity": "CAUTION",
       "dietary_topic": "pm_antioxidants",
@@ -45,7 +45,7 @@
     },
     {
       "rule_id": "AQI_MODERATE_UNHEALTHY",
-      "title": "Moderately Polluted Air — Respiratory Precaution",
+      "title": "Moderately Polluted Air: Respiratory Precaution",
       "category": "air_quality",
       "severity": "UNHEALTHY",
       "dietary_topic": "pm_antioxidants",
@@ -67,7 +67,7 @@
     },
     {
       "rule_id": "AQI_POOR_UNHEALTHY",
-      "title": "Poor Air Quality — High Particulate Exposure",
+      "title": "Poor Air Quality: High Particulate Exposure",
       "category": "air_quality",
       "severity": "UNHEALTHY",
       "dietary_topic": "pm_antioxidants",
@@ -264,7 +264,7 @@
         "hazard_zone_types_any": ["heat_island"]
       },
       "precautions": [
-        "You are inside a flagged urban heat-island zone: microclimate temperatures may exceed ambient station readings—use shaded routes and carry water."
+        "You are inside a flagged urban heat-island zone: local street temperatures may be higher than nearby weather stations, so take shaded routes and carry water."
       ],
       "dietary_hydration_guidance": [
         "Carry ORS, nimbu-pani, or chaas when transiting dense heat-island streets."

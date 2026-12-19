@@ -106,7 +106,7 @@ def render_probe_report(reports: list[ProbeLocationReport]) -> str:
     """Render empirical findings and sample provenance JSON into PROBE_REPORT.md."""
     run_ts = reports[0].timestamp_utc.isoformat() if reports else datetime.now(timezone.utc).isoformat()
     lines: list[str] = [
-        "# EpiHealth Stage 1 — Empirical Environmental Data Probe Report",
+        "# EpiHealth Stage 1: Empirical Environmental Data Probe Report",
         "",
         f"- **Generated (UTC):** `{run_ts}`",
         "- **Scope:** OpenAQ v3 (<= 25 km radius, up to 5 closest recent stations) + Open-Meteo Air Quality (24h mean / 8h rolling max) + Open-Meteo Weather + Pure-Python GeoJSON Geofencing + Deterministic CPCB/IMD/ICMR-NIN Advisory Engine.",
