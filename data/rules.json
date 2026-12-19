@@ -1,12 +1,13 @@
 {
-  "version": "1.0.0",
-  "description": "Deterministic preventive health and vegetarian-friendly Indian dietary/hydration rules for EpiHealth Stage 1.",
+  "version": "1.1.0",
+  "description": "Deterministic preventive health and vegetarian-friendly Indian dietary/hydration rules for EpiHealth.",
   "rules": [
     {
       "rule_id": "AQI_GOOD_BASELINE",
       "title": "Good Air Quality",
       "category": "air_quality",
       "severity": "SAFE",
+      "dietary_topic": "baseline_hydration",
       "conditions": {
         "cpcb_aqi_min": 0,
         "cpcb_aqi_max": 50
@@ -26,6 +27,7 @@
       "title": "Satisfactory Air Quality — Sensitive Group Care",
       "category": "air_quality",
       "severity": "CAUTION",
+      "dietary_topic": "pm_antioxidants",
       "conditions": {
         "cpcb_aqi_min": 51,
         "cpcb_aqi_max": 100
@@ -46,6 +48,7 @@
       "title": "Moderately Polluted Air — Respiratory Precaution",
       "category": "air_quality",
       "severity": "UNHEALTHY",
+      "dietary_topic": "pm_antioxidants",
       "conditions": {
         "cpcb_aqi_min": 101,
         "cpcb_aqi_max": 200
@@ -67,6 +70,7 @@
       "title": "Poor Air Quality — High Particulate Exposure",
       "category": "air_quality",
       "severity": "UNHEALTHY",
+      "dietary_topic": "pm_antioxidants",
       "conditions": {
         "cpcb_aqi_min": 201,
         "cpcb_aqi_max": 300
@@ -88,6 +92,7 @@
       "title": "Very Poor / Severe Air Quality",
       "category": "air_quality",
       "severity": "HIGH_RISK",
+      "dietary_topic": "pm_antioxidants",
       "conditions": {
         "cpcb_aqi_min": 301,
         "cpcb_aqi_max": 500
@@ -109,6 +114,7 @@
       "title": "Elevated Heat Stress",
       "category": "heat_uv",
       "severity": "CAUTION",
+      "dietary_topic": "heat_electrolytes",
       "conditions": {
         "apparent_temperature_c_min": 35.0,
         "apparent_temperature_c_max": 39.99
@@ -130,6 +136,7 @@
       "title": "Severe Heat / Heatwave Hazard",
       "category": "heat_uv",
       "severity": "HIGH_RISK",
+      "dietary_topic": "heat_electrolytes",
       "conditions": {
         "apparent_temperature_c_min": 40.0
       },
@@ -150,6 +157,7 @@
       "title": "High UV Radiation",
       "category": "heat_uv",
       "severity": "CAUTION",
+      "dietary_topic": "uv_photoprotection",
       "conditions": {
         "uv_index_min": 6.0
       },
@@ -168,6 +176,7 @@
       "title": "Active Rain / Waterlogging Precaution",
       "category": "monsoon_vector",
       "severity": "CAUTION",
+      "dietary_topic": "monsoon_water_safety",
       "conditions": {
         "precipitation_mm_min": 2.5
       },
@@ -188,6 +197,7 @@
       "title": "Humid Rain Vector-Breeding Conditions",
       "category": "monsoon_vector",
       "severity": "CAUTION",
+      "dietary_topic": "monsoon_immunity",
       "conditions": {
         "precipitation_mm_min": 0.5,
         "relative_humidity_pct_min": 75.0
@@ -207,6 +217,7 @@
       "title": "Compound Air Pollution and Heat Stress",
       "category": "compound",
       "severity": "HIGH_RISK",
+      "dietary_topic": "compound_smog_heat",
       "conditions": {
         "cpcb_aqi_min": 150,
         "apparent_temperature_c_min": 35.0
@@ -228,11 +239,12 @@
       "title": "Inside High-Traffic PM Corridor Hazard Zone",
       "category": "geofence",
       "severity": "UNHEALTHY",
+      "dietary_topic": "pm_antioxidants",
       "conditions": {
         "hazard_zone_types_any": ["pm_corridor"]
       },
       "precautions": [
-        "You are inside a flagged high-traffic particulate corridor: minimize dwell time, keep vehicle windows closed on recirculate, and wear an N95 mask if walking."
+        "You are inside a flagged high-traffic particulate corridor: minimize dwell time and keep vehicle windows closed on recirculate air."
       ],
       "dietary_hydration_guidance": [
         "Increase vitamin C and anti-inflammatory intake (amla, citrus, turmeric, jaggery-ginger) after corridor transit."
@@ -247,6 +259,7 @@
       "title": "Inside Urban Heat-Island Hazard Zone",
       "category": "geofence",
       "severity": "CAUTION",
+      "dietary_topic": "heat_electrolytes",
       "conditions": {
         "hazard_zone_types_any": ["heat_island"]
       },
@@ -266,6 +279,7 @@
       "title": "Inside Monsoon Waterlogging & Vector-Risk Zone",
       "category": "geofence",
       "severity": "HIGH_RISK",
+      "dietary_topic": "monsoon_water_safety",
       "conditions": {
         "hazard_zone_types_any": ["monsoon_vector"]
       },
