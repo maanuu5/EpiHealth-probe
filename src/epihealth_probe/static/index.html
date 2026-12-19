@@ -5,233 +5,211 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ahmedabad Public Health PoC</title>
   <style>
-    :root {
-      --bg: #f6f8fa;
-      --card: #ffffff;
-      --text: #1b2430;
-      --muted: #5c6773;
-      --border: #e1e6ec;
-      --accent: #0f62fe;
-      --safe-bg: #e6f4ea; --safe-fg: #137333; --safe-bd: #b7dfc2;
-      --caution-bg: #fef7e0; --caution-fg: #9a5400; --caution-bd: #f5d37d;
-      --unhealthy-bg: #fce8e6; --unhealthy-fg: #c5221f; --unhealthy-bd: #f1b3ae;
-      --high-bg: #f9d7d5; --high-fg: #8c0d0d; --high-bd: #e08d87;
-    }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #ffffff;
+      color: #111111;
       line-height: 1.5;
+      font-size: 14px;
     }
     .container {
-      max-width: 860px;
-      margin: 28px auto;
+      max-width: 780px;
+      margin: 32px auto;
       padding: 0 16px 48px;
     }
     header {
-      margin-bottom: 18px;
+      margin-bottom: 20px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #d4d4d4;
     }
     h1 {
       margin: 0 0 4px;
-      font-size: 1.5rem;
-      letter-spacing: -0.01em;
+      font-size: 20px;
+      font-weight: 600;
     }
     .subtitle {
       margin: 0;
-      color: var(--muted);
-      font-size: 0.92rem;
+      color: #555555;
+      font-size: 13px;
     }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 18px;
+    section {
+      border: 1px solid #d4d4d4;
+      border-radius: 3px;
+      padding: 14px 16px;
       margin-bottom: 14px;
+      background: #ffffff;
     }
-    .card-title {
+    h2 {
       margin: 0 0 10px;
-      font-size: 0.8rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      color: #333333;
+      border-bottom: 1px solid #eeeeee;
+      padding-bottom: 6px;
     }
     .controls {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 6px;
       align-items: center;
     }
     button {
-      border: 1px solid var(--border);
-      background: #fff;
-      color: var(--text);
-      border-radius: 7px;
-      padding: 7px 12px;
-      font-size: 0.86rem;
-      font-weight: 500;
+      border: 1px solid #bdbdbd;
+      background: #fafafa;
+      color: #111111;
+      border-radius: 3px;
+      padding: 6px 10px;
+      font-size: 13px;
       cursor: pointer;
-      transition: background 0.12s, border-color 0.12s;
     }
-    button:hover { background: #f1f4f8; }
+    button:hover {
+      background: #eeeeee;
+    }
     button.active {
-      border-color: var(--accent);
-      background: #edf3ff;
-      color: var(--accent);
+      background: #222222;
+      color: #ffffff;
+      border-color: #222222;
+    }
+    button.gps {
+      border-color: #222222;
       font-weight: 600;
     }
-    button.primary {
-      background: var(--accent);
-      color: #fff;
-      border-color: var(--accent);
-      font-weight: 600;
-    }
-    button.primary:hover { opacity: 0.92; background: var(--accent); }
     .coord-form {
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
-      margin-top: 12px;
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #eeeeee;
       align-items: center;
     }
     .coord-form label {
-      font-size: 0.84rem;
-      color: var(--muted);
+      font-size: 13px;
+      color: #444444;
       display: flex;
       align-items: center;
       gap: 6px;
     }
     .coord-form input {
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 5px 8px;
-      width: 112px;
-      font-size: 0.88rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      border: 1px solid #bdbdbd;
+      border-radius: 3px;
+      padding: 4px 7px;
+      width: 104px;
+      font-size: 13px;
+      font-family: ui-monospace, Consolas, monospace;
+      color: #111111;
+      background: #ffffff;
     }
     .status-text {
       margin-left: auto;
-      font-size: 0.84rem;
-      color: var(--muted);
+      font-size: 12px;
+      color: #555555;
     }
     .notice {
-      background: var(--caution-bg);
-      border: 1px solid var(--caution-bd);
-      color: var(--caution-fg);
-      border-radius: 10px;
-      padding: 12px 16px;
+      border: 1px solid #333333;
+      background: #f5f5f5;
+      color: #111111;
+      border-radius: 3px;
+      padding: 10px 14px;
       margin-bottom: 14px;
-      font-size: 0.9rem;
+      font-size: 13px;
     }
-    .banner {
+    .summary-row {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: baseline;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 8px;
     }
     .loc-name {
-      font-size: 1.15rem;
+      font-size: 16px;
       font-weight: 600;
     }
     .loc-coords {
-      font-size: 0.84rem;
-      color: var(--muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #555555;
+      font-family: ui-monospace, Consolas, monospace;
+      margin-top: 2px;
     }
-    .badge {
+    .tag {
       display: inline-block;
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 0.8rem;
-      font-weight: 700;
-      letter-spacing: 0.03em;
+      padding: 2px 8px;
+      border: 1px solid #222222;
+      border-radius: 2px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: ui-monospace, Consolas, monospace;
+      background: #f5f5f5;
+      color: #111111;
     }
-    .status-SAFE, .hap-WHITE { background: var(--safe-bg); color: var(--safe-fg); border: 1px solid var(--safe-bd); }
-    .status-CAUTION, .hap-YELLOW { background: var(--caution-bg); color: var(--caution-fg); border: 1px solid var(--caution-bd); }
-    .status-UNHEALTHY, .hap-ORANGE { background: var(--unhealthy-bg); color: var(--unhealthy-fg); border: 1px solid var(--unhealthy-bd); }
-    .status-HIGH_RISK, .hap-RED { background: var(--high-bg); color: var(--high-fg); border: 1px solid var(--high-bd); }
     .grid-2 {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
       gap: 14px;
     }
-    .aqi-row {
-      display: flex;
-      align-items: baseline;
-      gap: 12px;
+    .aqi-line {
       margin-bottom: 10px;
+      font-size: 14px;
     }
     .aqi-score {
-      font-size: 2.25rem;
+      font-size: 24px;
       font-weight: 700;
-      line-height: 1;
-    }
-    .aqi-desc {
-      font-size: 0.92rem;
-      color: var(--muted);
+      margin-right: 8px;
     }
     table.kv {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.86rem;
+      font-size: 13px;
     }
     table.kv td {
       padding: 5px 0;
-      border-top: 1px solid var(--border);
+      border-top: 1px solid #eeeeee;
     }
     table.kv tr:first-child td {
       border-top: none;
     }
+    table.kv td:first-child {
+      color: #555555;
+    }
     table.kv td:last-child {
       text-align: right;
-      font-weight: 600;
+      font-weight: 500;
       font-variant-numeric: tabular-nums;
     }
     .meta-line {
-      font-size: 0.9rem;
-      margin-bottom: 8px;
+      font-size: 13px;
+      margin-bottom: 6px;
     }
     .meta-line:last-child { margin-bottom: 0; }
-    .muted { color: var(--muted); }
+    .muted { color: #555555; }
     ul.clean {
       margin: 0;
       padding-left: 18px;
-      font-size: 0.92rem;
+      font-size: 13px;
     }
-    ul.clean li { margin-bottom: 8px; }
+    ul.clean li { margin-bottom: 6px; }
     ul.clean li:last-child { margin-bottom: 0; }
     details summary {
       cursor: pointer;
-      font-size: 0.86rem;
+      font-size: 13px;
       font-weight: 600;
-      color: var(--muted);
+      color: #333333;
     }
-    .telemetry-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 8px;
-      margin: 12px 0;
-      font-size: 0.84rem;
-    }
-    .telemetry-item {
-      background: #f6f8fa;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 8px 10px;
+    .telemetry-table {
+      margin-top: 10px;
     }
     pre {
       margin: 10px 0 0;
-      background: #0f172a;
-      color: #e2e8f0;
-      padding: 12px;
-      border-radius: 8px;
+      background: #f5f5f5;
+      color: #111111;
+      border: 1px solid #d4d4d4;
+      padding: 10px 12px;
+      border-radius: 3px;
       overflow-x: auto;
-      font-size: 0.78rem;
+      font-size: 12px;
+      font-family: ui-monospace, Consolas, monospace;
       max-height: 280px;
     }
   </style>
@@ -241,13 +219,13 @@
     <header>
       <h1>Ahmedabad Environmental &amp; Health PoC</h1>
       <p class="subtitle">
-        India CPCB National AQI, Ahmedabad Heat Action Plan (AMC) alerts, official IMD/SACHET bulletins, and preventive guidance.
+        India CPCB National AQI, Ahmedabad Heat Action Plan thresholds, IMD/SACHET alerts, and preventive guidance.
       </p>
     </header>
 
-    <section class="card">
+    <section>
       <div class="controls" id="preset-buttons">
-        <button class="primary" id="gps-btn" type="button">Use My GPS</button>
+        <button class="gps" id="gps-btn" type="button">Use My GPS</button>
       </div>
       <form class="coord-form" id="manual-form">
         <label>Lat <input id="lat-input" type="number" step="0.0001" value="23.0369" required /></label>
@@ -260,54 +238,54 @@
     <div id="results" style="display:none;">
       <div class="notice" id="coverage-notice" style="display:none;"></div>
 
-      <section class="card banner">
+      <section class="summary-row">
         <div>
-          <div class="loc-name" id="loc-label">—</div>
-          <div class="loc-coords" id="loc-coords">—</div>
+          <div class="loc-name" id="loc-label"></div>
+          <div class="loc-coords" id="loc-coords"></div>
         </div>
-        <span class="badge" id="overall-badge">—</span>
+        <span class="tag" id="overall-badge"></span>
       </section>
 
       <div class="grid-2">
-        <section class="card">
-          <h2 class="card-title">Air Quality (India CPCB)</h2>
-          <div class="aqi-row">
-            <span class="aqi-score" id="aqi-value">—</span>
-            <span class="aqi-desc" id="aqi-meta">—</span>
+        <section>
+          <h2>Air Quality (India CPCB)</h2>
+          <div class="aqi-line">
+            <span class="aqi-score" id="aqi-value"></span>
+            <span class="muted" id="aqi-meta"></span>
           </div>
           <table class="kv" id="pollutant-table"></table>
         </section>
 
-        <section class="card">
-          <h2 class="card-title" id="hap-heading">Heat &amp; Weather (AMC HAP)</h2>
-          <div style="margin-bottom: 10px;">
-            <span class="badge" id="hap-badge">—</span>
+        <section>
+          <h2 id="hap-heading">Heat &amp; Weather (AMC HAP)</h2>
+          <div style="margin-bottom: 8px;">
+            <span class="tag" id="hap-badge"></span>
           </div>
           <table class="kv" id="weather-table"></table>
         </section>
       </div>
 
-      <section class="card">
-        <h2 class="card-title">Regional Alerts &amp; Hazard Zones</h2>
+      <section>
+        <h2>Regional Alerts &amp; Hazard Zones</h2>
         <div class="meta-line" id="official-alert-box"></div>
         <div class="meta-line" id="geofence-box"></div>
       </section>
 
       <div class="grid-2">
-        <section class="card">
-          <h2 class="card-title">Preventive Precautions</h2>
+        <section>
+          <h2>Preventive Precautions</h2>
           <ul class="clean" id="precautions-list"></ul>
         </section>
-        <section class="card">
-          <h2 class="card-title">Dietary &amp; Hydration Guidance</h2>
+        <section>
+          <h2>Dietary &amp; Hydration Guidance</h2>
           <ul class="clean" id="dietary-list"></ul>
         </section>
       </div>
 
-      <section class="card">
+      <section>
         <details>
-          <summary>Technical Details: Provenance, Cache &amp; Raw JSON</summary>
-          <div class="telemetry-grid" id="provenance-summary"></div>
+          <summary>Technical Details (Provenance, Cache &amp; Raw JSON)</summary>
+          <table class="kv telemetry-table" id="provenance-summary"></table>
           <pre id="raw-json"></pre>
         </details>
       </section>
@@ -323,7 +301,7 @@
 
     function setActiveButton(activeBtn) {
       presetContainer.querySelectorAll("button").forEach(b => b.classList.remove("active"));
-      if (activeBtn && !activeBtn.classList.contains("primary")) {
+      if (activeBtn) {
         activeBtn.classList.add("active");
       }
     }
@@ -331,7 +309,6 @@
     function addKvRow(table, label, value) {
       const tr = document.createElement("tr");
       const td1 = document.createElement("td");
-      td1.className = "muted";
       td1.textContent = label;
       const td2 = document.createElement("td");
       td2.textContent = value;
@@ -399,9 +376,7 @@
         `${data.coordinate.latitude.toFixed(4)}, ${data.coordinate.longitude.toFixed(4)}`;
 
       const status = data.advisory.zone_safety_status;
-      const badge = document.getElementById("overall-badge");
-      badge.textContent = status.replace("_", " ");
-      badge.className = `badge status-${status}`;
+      document.getElementById("overall-badge").textContent = `STATUS: ${status}`;
 
       const noticeEl = document.getElementById("coverage-notice");
       if (prov.outside_city_coverage) {
@@ -413,13 +388,12 @@
         noticeEl.style.display = "none";
       }
 
-      // Air Quality card
       const aqi = data.cpcb_aqi;
       document.getElementById("aqi-value").textContent = aqi.overall_aqi ?? "N/A";
       const prom = aqi.prominent_pollutant ? aqi.prominent_pollutant.toUpperCase() : "n/a";
       const basis = aqi.is_provisional ? "Provisional" : "24h Ground";
       document.getElementById("aqi-meta").textContent =
-        `${aqi.category || "Unavailable"} · Prominent: ${prom} · ${basis}`;
+        `${aqi.category || "Unavailable"}, Prominent: ${prom} (${basis})`;
 
       const pollTable = document.getElementById("pollutant-table");
       pollTable.innerHTML = "";
@@ -427,18 +401,16 @@
         addKvRow(
           pollTable,
           param.toUpperCase(),
-          `${formatConc(sub.concentration, sub.unit)} (SI ${sub.sub_index})`
+          `${formatConc(sub.concentration, sub.unit)} (Sub-index ${sub.sub_index})`
         );
       }
 
-      // Heat & Weather card
       const hap = data.heat_alert;
       const hapHeading = document.getElementById("hap-heading");
       const hapBadge = document.getElementById("hap-badge");
       if (hap) {
         hapHeading.textContent = hap.plan_name;
-        hapBadge.textContent = `${hap.level} — ${hap.label} (${hap.threshold_description})`;
-        hapBadge.className = `badge hap-${hap.level}`;
+        hapBadge.textContent = `${hap.level}: ${hap.label} (${hap.threshold_description})`;
       }
 
       const w = data.weather || {};
@@ -449,7 +421,6 @@
       addKvRow(weatherTable, "Humidity", w.relative_humidity_pct != null ? `${w.relative_humidity_pct}%` : "n/a");
       addKvRow(weatherTable, "UV Index / Precip", `${w.uv_index ?? "n/a"} / ${w.precipitation_mm ?? "n/a"} mm`);
 
-      // Alerts & Geofence card
       const off = data.official_alerts;
       const offBox = document.getElementById("official-alert-box");
       offBox.innerHTML = "";
@@ -458,7 +429,7 @@
       offBox.appendChild(offStrong);
       if (off) {
         const span = document.createElement("span");
-        span.textContent = off.note ? `${off.status} — ${off.note}` : off.status;
+        span.textContent = off.note ? `${off.status} (${off.note})` : off.status;
         offBox.appendChild(span);
         if (off.alerts && off.alerts.length) {
           const ul = document.createElement("ul");
@@ -489,7 +460,6 @@
       }
       geoBox.appendChild(geoText);
 
-      // Guidance lists
       const precList = document.getElementById("precautions-list");
       precList.innerHTML = "";
       (data.advisory.precautions || []).forEach(p => {
@@ -506,30 +476,18 @@
         dietList.appendChild(li);
       });
 
-      // Technical details
-      const provGrid = document.getElementById("provenance-summary");
-      provGrid.innerHTML = "";
+      const provTable = document.getElementById("provenance-summary");
+      provTable.innerHTML = "";
       const metrics = [
-        ["AQ Source", prov.air_quality_source],
-        ["Aggregation", prov.aggregation_method || "n/a"],
-        ["Stations Used", `${prov.stations_used_count}/${prov.openaq_stations_total}`],
-        ["Skipped Stale", `${prov.stations_skipped_stale_count} stn / ${prov.readings_skipped_stale_count} ch`],
+        ["Air Quality Source", prov.air_quality_source],
+        ["Aggregation Method", prov.aggregation_method || "n/a"],
+        ["Stations Used", `${prov.stations_used_count} / ${prov.openaq_stations_total}`],
+        ["Skipped Stale", `${prov.stations_skipped_stale_count} stations, ${prov.readings_skipped_stale_count} readings`],
         ["Advisory Cache Hit", String(prov.cache_hit)],
         ["City Pool Cache Hit", String(prov.city_pool_cache_hit)],
         ["Open-Meteo US AQI", String(prov.open_meteo_us_aqi ?? "n/a")],
       ];
-      metrics.forEach(([k, v]) => {
-        const box = document.createElement("div");
-        box.className = "telemetry-item";
-        const lbl = document.createElement("div");
-        lbl.className = "muted";
-        lbl.textContent = k;
-        const val = document.createElement("div");
-        val.style.fontWeight = "600";
-        val.textContent = v;
-        box.append(lbl, val);
-        provGrid.appendChild(box);
-      });
+      metrics.forEach(([k, v]) => addKvRow(provTable, k, v));
 
       document.getElementById("raw-json").textContent = JSON.stringify(data, null, 2);
     }
@@ -541,7 +499,7 @@
     });
 
     gpsBtn.addEventListener("click", () => {
-      setActiveButton(null);
+      setActiveButton(gpsBtn);
       if (!navigator.geolocation) {
         statusEl.textContent = "Browser geolocation unavailable; use a preset.";
         return;
