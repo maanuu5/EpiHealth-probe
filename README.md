@@ -1,27 +1,50 @@
 # EpiHealth — Ahmedabad Public Health & Environmental PoC
 
-A Python/FastAPI proof-of-concept backend for **Ahmedabad** built for the **EpiHealth** GSoC 2027 code challenge to power a future Android client, paired with a minimal monochrome browser test UI (`GET /`) for live verification.
+A Python/FastAPI proof-of-concept backend for **Ahmedabad** built for the **EpiHealth** GSoC 2027 code challenge to serve a future Android client, paired with a minimal monochrome test UI (`GET /`). Moving environmental ingestion behind a caching backend eliminates multi-second mobile polling, per-sensor staleness hazards, and OpenAQ rate-limit failures while keeping alert thresholds configurable per city.
 
-Early live probing across Indian cities showed why a caching backend is essential rather than calling environmental APIs directly from mobile clients: OpenAQ v3 multi-station polling takes ~4–5 s per coordinate, active stations frequently contain stale individual sensor channels (`> 72h` old), single-nearest-station selection misrepresents local air quality (`65` vs `168` in Delhi), and global AQI scales diverge sharply from India's **CPCB National AQI** (`101` CPCB vs `69` European AQI in Ahmedabad).
+[Motivation](#empirical-motivation) · [Demo](#demo) · [Methodology & Domain Rules](#methodology--domain-rules) · [Architecture & Data Sources](#architecture--data-sources) · [Limitations & Scope](#limitations--scope) · [Reproducibility](#reproducibility) · [Sample Output](#sample-output)
 
 ---
 
-## Screenshots
+## Empirical Motivation
 
-### 1. Ahmedabad Navrangpura Preset (`23.0369, 72.5542`)
+Live probing across Ahmedabad, Delhi, and Mumbai revealed four data-quality constraints that directly shaped this backend:
+
+| Observed Field Issue | Empirical Evidence | Design Response in This PoC |
+|---|---|---|
+| High OpenAQ latency & rate limits | Multi-station polling took ~4–5 s/coordinate under a 60 req/min API limit | 3-tier in-memory TTL caching (city pool, coordinate advisory, SACHET feed) |
+| Stale channels inside active stations | Stations active within `<= 6 h` still returned legacy sensors `> 72 h` old | Per-reading freshness filtering (`<= 6 h` fresh) applied to every sensor |
+| Single-nearest-station bias | Using only the closest Delhi station yielded CPCB `65` vs. `168` on 24 h mean | Multi-station damped IDW (`1 / (d + 1.0)`) + 24 h `/sensors/{id}/hours` averaging |
+| Regional AQI scale divergence | Ahmedabad read `101` on India CPCB vs. `69` on European AQI for identical air | India CPCB National AQI as default; US/EU AQI logged in provenance |
+
+---
+
+## Demo
+
 ![Ahmedabad Navrangpura preset showing CPCB AQI, AMC Heat Action Plan status, official alert status, matched synthetic hazard zone, and deduplicated preventive/dietary guidance](docs/demo_navrangpura.png)
 
-### 2. Out-of-Coverage 35 km Guard (New Delhi `28.6139, 77.2090`)
+<details>
+<summary>Additional screenshots: 35 km coverage guard &amp; provenance drawer</summary>
+
 ![Out-of-coverage 35 km fallback guard tested with New Delhi (28.6139, 77.2090)](docs/demo_out_of_coverage.png)
 
-### 3. Expanded Technical Details (Provenance, Cache & Raw JSON)
 ![Expanded Technical Details drawer showing station counts and cache telemetry](docs/demo_details.png)
+
+</details>
 
 ---
 
-## Implementation & Architecture
+## Methodology & Domain Rules
 
-### Request Flow (`GET /advisory`)
+- **India CPCB National AQI:** Evaluates official 6-band linear interpolation across `pm25`, `pm10`, `no2`, `so2`, `o3`, and `co`, converts `CO` from `µg/m³` to `mg/m³`, caps sub-indices at `500` (`exceeds_scale=true`), and enforces CPCB's minimum-data rule (`>= 3` pollutants including `pm25` or `pm10`).
+- **Spatial Aggregation & Freshness:** Classifies every individual sensor reading as `FRESH` (`<= 6 h`), `STALE` (`6–72 h`, excluded), or `INACTIVE` (`> 72 h`). Fetches `/v3/sensors/{id}/hours` for up to 4 fresh stations (`max_workers=3`); sets `is_provisional=false` only when all contributing sensors have `>= 16` hourly buckets. Aggregates fresh stations using damped inverse-distance weighting (`w = 1 / (distance_km + 1.0)`), configurable to `median` in `data/cities/ahmedabad.json`.
+- **Spatial Coverage Guard (35 km):** Coordinates beyond `coverage_radius_km` (`35.0 km`) from Ahmedabad's center bypass Ahmedabad's cached station pool and Gujarat/Ahmedabad SACHET keywords, falling back to Open-Meteo AQ/Weather and generic heat thresholds (`outside_city_coverage=true`).
+- **Ahmedabad Heat Action Plan (AMC):** Evaluates Open-Meteo `daily=temperature_2m_max` against continuous AMC brackets: `WHITE <= 41.0 °C`, `YELLOW 41.0–43.0 °C`, `ORANGE 43.0–45.0 °C`, `RED >= 45.0 °C`.
+- **Rule Engine & Deduplication:** Evaluates declarative thresholds in `data/rules.json` and groups guidance by `dietary_topic` so co-firing ambient AQI, HAP, and geofence rules emit one consolidated recommendation per stressor.
+
+---
+
+## Architecture & Data Sources
 
 ```text
 GET /advisory?lat=...&lon=...&city=ahmedabad
@@ -29,70 +52,52 @@ GET /advisory?lat=...&lon=...&city=ahmedabad
   ├─► Load CityConfig (data/cities/ahmedabad.json)
   ├─► Advisory TTL Cache [(city, round(lat,3), round(lon,3)), 600s] ──HIT──► Return cached JSON
   │
-  ├─► Distance Check vs. City Center (Haversine)
-  │     ├─ > 35 km (outside coverage_radius_km) ──► Skip city pool & Ahmedabad SACHET keywords;
-  │     │                                             use local Open-Meteo AQ + Weather fallback
-  │     └─ <= 35 km (inside coverage):
+  ├─► Haversine Distance vs. City Center (coverage_radius_km = 35.0 km)
+  │     ├─ > 35 km ──► Skip city pool & Ahmedabad SACHET keywords; use local Open-Meteo fallback
+  │     └─ <= 35 km:
   │           ├─► City OpenAQ Pool Cache [900s] -> /locations, /latest (top 10), /hours (top 4)
   │           ├─► Open-Meteo AQ & Weather (24h fallback, US/EU AQI, daily=temperature_2m_max)
   │           └─► NDMA SACHET / IMD CAP RSS [1200s cache, ETag/304, 4s timeout]
   │
-  ├─► India CPCB National AQI (damped IDW / median across fresh <=6h readings)
-  ├─► AMC Heat Action Plan (continuous daily max temp brackets)
-  ├─► GeoJSON Ray-Casting Geofence Check (data/ahmedabad_sample_zones.geojson)
-  └─► Deterministic Rule Engine + dietary_topic Deduplication (data/rules.json)
+  └─► CPCB AQI + AMC HAP + GeoJSON Ray-Casting + Topic-Deduplicated Rules ─► JSON Response
 ```
 
-### HTTP Endpoints
+### HTTP Endpoints & Core Modules
 
-| Endpoint | Description |
+| Endpoint | Purpose |
 |---|---|
-| `GET /` | Minimal monochrome browser test UI with GPS lookup and Ahmedabad presets |
-| `GET /health` | Service status, loaded city IDs, and 3-tier cache hit/miss/entry telemetry |
-| `GET /cities/{city_id}` | Configurable city profile, HAP brackets, and UI preset coordinates |
-| `GET /advisory?lat=...&lon=...&city=ahmedabad` | Real-time CPCB AQI, HAP status, alerts, geofence, guidance, and provenance JSON |
+| `GET /` | Monochrome test UI with browser GPS and Ahmedabad preset locations |
+| `GET /health` | Service health, configured city IDs, and 3-tier cache hit/miss/entry stats |
+| `GET /cities/{city_id}` | City profile configuration, HAP brackets, and UI presets |
+| `GET /advisory?lat=...&lon=...&city=ahmedabad` | Real-time CPCB AQI, HAP alert, SACHET status, geofence, guidance, and provenance |
 
-### Core Modules (`src/epihealth_probe/`)
+Core modules under `src/epihealth_probe/`: `api.py` (FastAPI routes), `service.py` (`AdvisoryService` orchestration), `clients.py` (OpenAQ v3, Open-Meteo, IDW/median, 35 km guard), `cpcb_aqi.py` (CPCB calculator), `city_config.py` (JSON profile loader), `cache.py` (thread-safe `TTLCache`), `alerts.py` (SACHET/IMD CAP parser), `geofence.py` (pure-Python ray-casting), `advisor.py` (HAP + rule evaluator), `models.py` (Pydantic schemas), and `cli.py` (multi-city probe runner).
 
-- `api.py` & `service.py`: FastAPI app (`epihealth_probe.api:app`) and `AdvisoryService` coordinating caches, data resolution, HAP/geofence evaluation, and out-of-coverage annotations.
-- `clients.py`: OpenAQ v3 (`/locations`, `/latest`, bounded `/sensors/{id}/hours`) and Open-Meteo clients, unit normalization, damped IDW/median aggregation, and 35 km coverage guard.
-- `cpcb_aqi.py`: Official 6-band India CPCB National AQI calculator, `CO` `µg/m³` → `mg/m³` conversion, `500` cap (`exceeds_scale`), and minimum-data criterion (`>= 3` pollutants including PM).
-- `city_config.py`: Pydantic loader for `data/cities/*.json` profiles.
-- `cache.py`: Thread-safe `TTLCache` with hit/miss tracking and injectable monotonic clock for testing.
-- `alerts.py`: Best-effort NDMA SACHET / IMD CAP RSS client parsing both SACHET HTML and standard RSS 2.0 XML with `If-None-Match`/`ETag` support.
-- `geofence.py`: Pure-Python ray-casting point-in-polygon checker supporting outer rings, interior holes, and boundary/vertex inclusion.
-- `advisor.py`: Deterministic rule evaluator (`data/rules.json`), continuous AMC HAP evaluator, and `dietary_topic` deduplication.
+### Data Sources
+
+| Source | Data Supplied | Auth & Rate Limits | Fallback Behavior |
+|---|---|---|---|
+| **OpenAQ v3** | Ground stations (`/v3/locations`, `/latest`, 24 h `/sensors/{id}/hours`) | Optional free `OPENAQ_API_KEY`; 15-min city cache + `max_workers=3` | Falls back to `/latest` on `429`/sparse hours, or Open-Meteo if `< 3` fresh pollutants / no PM |
+| **Open-Meteo** | Current weather, `daily=temperature_2m_max`, UV, 24 h modeled AQ, US/EU AQI | No API key required | Surfaces explicit warning if unreachable |
+| **NDMA SACHET / IMD CAP RSS** | Official regional IMD/state disaster bulletins | Dual HTML + XML parser; 20-min `ETag`/`304` cache; 4 s timeout | Degrades cleanly (`status: "UNAVAILABLE"`) to local HAP thresholds |
+| **Synthetic GeoJSON** | 3 demo polygons in `data/ahmedabad_sample_zones.geojson` | Local file (`is_synthetic_demo: true`) | Labeled synthetic demo boundaries, not official AMC wards |
 
 ### Adding a New City
 
-Supporting another city requires only adding `data/cities/<city_id>.json` (defining `center`, `station_pool`, `coverage_radius_km`, `heat_action_plan.levels`, `official_alerts.area_keywords`, `geofence_file`, optional `rules_file`, and `presets`)—no Python code changes are needed.
+Add `data/cities/<city_id>.json` with `center`, `station_pool` (`coverage_radius_km`, `aggregation_method`, freshness cutoffs), `heat_action_plan.levels`, `official_alerts`, `geofence_file`, optional `rules_file`, and `presets`—no Python edits required.
 
 ---
 
-## Data Sources
+## Limitations & Scope
 
-| Source | Data Supplied | Auth & Rate-Limit Notes | Fallback Behavior |
-|---|---|---|---|
-| **OpenAQ v3** | Ground station discovery (`/v3/locations`), `/latest`, and 24h `/v3/sensors/{id}/hours` | Requires free `OPENAQ_API_KEY`; 15-min city pool cache + bounded `/hours` concurrency (`max_workers=3`) avoids 60 req/min limits | Falls back to fresh `/latest` on HTTP `429`/sparse hours, and to Open-Meteo AQ if `< 3` fresh pollutants or no PM |
-| **Open-Meteo AQ & Forecast** | Current weather, `daily=temperature_2m_max` for HAP, UV, 24h/8h modeled AQ fallback, US/EU AQI | No API key required | Surfaces explicit warnings if unreachable |
-| **NDMA SACHET / IMD CAP RSS** | Regional IMD/state disaster bulletins | Dual HTML + XML parser; 20-min cache with `ETag`/`304` and 4 s timeout | Degrades cleanly (`status: "UNAVAILABLE"`) to local HAP thresholds |
-| **Synthetic GeoJSON** (`data/ahmedabad_sample_zones.geojson`) | 3 Ahmedabad demo polygons (PM corridor, heat island, monsoon/vector zone) | Local file, tagged `is_synthetic_demo: true` | Clearly labeled as synthetic demo polygons, not official AMC boundaries |
+- **Cold-start caching behavior:** All three TTL caches (`900 s` city pool, `600 s` coordinate advisory, `1200 s` SACHET feed) reside in memory; the initial cold request takes a few seconds to warm Ahmedabad's 10-station pool, after which repeated and nearby requests serve from cache.
+- **Synthetic geofence polygons:** `data/ahmedabad_sample_zones.geojson` contains three illustrative polygons (`is_synthetic_demo: true`) for prototype verification, not official municipal or epidemiological boundaries.
+- **Provisional vs. 24 h AQI:** When OpenAQ hourly endpoints are rate-limited (`429`) or cover `< 16 h`, the backend transparently falls back to fresh `/latest` readings (`is_provisional: true`) or Open-Meteo (`OPEN_METEO_FALLBACK`).
+- **Non-clinical scope:** Preventive precautions and vegetarian-friendly Indian dietary/hydration guidance are deterministic general informational rules for demonstration, not clinical or medical advice.
 
 ---
 
-## Key Assumptions & Design Choices
-
-- **Per-sensor freshness cutoffs:** `<= 6h` (`FRESH`), `6–72h` (`STALE`, excluded), and `> 72h` (`INACTIVE`) are enforced on every individual sensor reading rather than only at the station level.
-- **Multi-station aggregation & 24h averaging:** Queries `/latest` for up to 10 fresh stations and `/v3/sensors/{id}/hours` for up to 4 fresh stations (CPCB pollutants only). Aggregates via damped inverse-distance weighting (`w = 1 / (distance_km + 1.0)`) by default (configurable to `median` in `ahmedabad.json`). Sets `is_provisional=false` only when all contributing sensors have `>= 16` hourly buckets; falls back cleanly to fresh `/latest` on `429` or sparse hourly coverage.
-- **India CPCB AQI rules:** Enforces `>= 3` valid pollutants including `pm25` or `pm10`, converts Open-Meteo/OpenAQ `CO` from `µg/m³` to `mg/m³`, and caps sub-indices at `500` (`exceeds_scale=true`).
-- **35 km coverage radius guard:** Coordinates `> coverage_radius_km` (`35.0 km`) from Ahmedabad's center bypass the cached Ahmedabad OpenAQ pool and Ahmedabad/Gujarat SACHET keywords, falling back to Open-Meteo AQ + Weather for the user's actual coordinates (`outside_city_coverage=true`).
-- **3-tier TTL caching:** City OpenAQ pool (`900s`), coordinate advisory (`600s` keyed by `(city, round(lat, 3), round(lon, 3))`), and official SACHET feed (`1200s` with `ETag`).
-- **Ahmedabad HAP continuous brackets:** Evaluated on `daily=temperature_2m_max` (`WHITE <= 41.0°C`, `YELLOW 41.0 < T <= 43.0°C`, `ORANGE 43.0 < T < 45.0°C`, `RED >= 45.0°C`).
-- **Deterministic rule deduplication:** Groups dietary/hydration guidance by `dietary_topic` so co-firing ambient AQI + geofence or heat + HAP rules emit one consolidated recommendation per stressor.
-
----
-
-## Setup, Running & Tests
+## Reproducibility
 
 ```bash
 python -m venv .venv
@@ -101,27 +106,27 @@ python -m venv .venv
 # Linux / macOS:          source .venv/bin/activate
 
 pip install -e ".[dev]"
-cp .env.example .env   # optionally set OPENAQ_API_KEY
+cp .env.example .env   # optional: omitting OPENAQ_API_KEY still works cleanly via Open-Meteo fallback
 ```
 
 Start the FastAPI server and open `http://127.0.0.1:8000/`:
 ```bash
-.venv\Scripts\python.exe -m uvicorn epihealth_probe.api:app --host 127.0.0.1 --port 8000 --reload
+uvicorn epihealth_probe.api:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Run the test suite (**32 tests** across `tests/test_cpcb_aqi.py`, `test_geofence.py`, `test_advisor.py`, `test_clients.py`, and `test_api_and_cache.py`):
+Query `/advisory` directly, run the **32-test** `pytest` suite, or run the Stage 1 multi-city probe CLI:
 ```bash
-.venv\Scripts\python.exe -m pytest -v
-```
-
-Run the Stage 1 multi-city empirical probe CLI:
-```bash
-.venv\Scripts\python.exe -m epihealth_probe.cli run --output PROBE_REPORT.md
+curl "http://127.0.0.1:8000/advisory?lat=23.0369&lon=72.5542&city=ahmedabad"
+pytest -v
+python -m epihealth_probe.cli run --output PROBE_REPORT.md
 ```
 
 ---
 
-## Sample Output (`GET /advisory?lat=23.0369&lon=72.5542&city=ahmedabad`)
+## Sample Output
+
+<details>
+<summary>Trimmed JSON response for Navrangpura (<code>23.0369, 72.5542</code>)</summary>
 
 ```json
 {
@@ -190,3 +195,5 @@ Run the Stage 1 multi-city empirical probe CLI:
   }
 }
 ```
+
+</details>
