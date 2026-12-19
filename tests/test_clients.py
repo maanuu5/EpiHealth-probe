@@ -257,3 +257,321 @@ def test_fresh_openaq_ground_used_when_min_criteria_met():
     assert pollutants.pm25 == pytest.approx(85.0)
     assert pollutants.no2 == pytest.approx(52.0)
     assert pollutants.co == pytest.approx(1.8)
+
+
+def test_damped_idw_and_median_multi_station_aggregation():
+    from epihealth_probe.clients import aggregate_fresh_openaq_pollutants
+    from epihealth_probe.models import OpenAQStationSummary, SensorReading
+
+    # Station 1 at ~0 km (at target), value=30; Station 2 at ~1.11 km north, value=90
+    s1 = OpenAQStationSummary(
+        location_id=1,
+        name="Very Close Station",
+        latitude=23.0000,
+        longitude=72.5000,
+        readings=[
+            SensorReading(
+                sensor_id=11,
+                parameter="pm25",
+                unit="ug/m3",
+                value=30.0,
+                freshness=FreshnessStatus.FRESH,
+            )
+        ],
+    )
+    s2 = OpenAQStationSummary(
+        location_id=2,
+        name="Nearby Station",
+        latitude=23.0100,  # ~1.1119 km
+        longitude=72.5000,
+        readings=[
+            SensorReading(
+                sensor_id=21,
+                parameter="pm25",
+                unit="ug/m3",
+                value=90.0,
+                freshness=FreshnessStatus.FRESH,
+            )
+        ],
+    )
+    s3 = OpenAQStationSummary(
+        location_id=3,
+        name="Third Station",
+        latitude=23.0200,
+        longitude=72.5000,
+        readings=[
+            SensorReading(
+                sensor_id=31,
+                parameter="pm25",
+                unit="ug/m3",
+                value=120.0,
+                freshness=FreshnessStatus.FRESH,
+            )
+        ],
+    )
+
+    idw_res, idw_meta = aggregate_fresh_openaq_pollutants(
+        [s1, s2], target_lat=23.0000, target_lon=72.5000, method="idw", idw_min_distance_km=1.0
+    )
+    # w1 = 1 / (0 + 1) = 1.0, w2 = 1 / (1.1119 + 1) ~= 0.4735 -> ~49.28 (not 30.0!)
+    assert 48.0 < (idw_res.pm25 or 0.0) < 52.0
+    assert idw_meta["stations_used_count"] == 2
+    assert idw_meta["aggregation_method"] == "idw_latest"
+
+    med_res, med_meta = aggregate_fresh_openaq_pollutants(
+        [s1, s2, s3], target_lat=23.0000, target_lon=72.5000, method="median"
+    )
+    assert med_res.pm25 == pytest.approx(90.0)
+    assert med_meta["aggregation_method"] == "median_latest"
+
+
+def test_openaq_hours_24h_and_rate_limit_fallback():
+    fresh_ts = (NOW - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+    hourly_rows = [{"value": 75.0, "parameter": {"units": "ug/m3"}} for _ in range(18)]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.startswith("https://api.openaq.org/v3/locations?"):
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": 301,
+                            "name": "Ref Station",
+                            "provider": {"name": "CPCB"},
+                            "coordinates": {"latitude": 23.03, "longitude": 72.55},
+                            "distance": 500.0,
+                            "datetimeLast": {"utc": fresh_ts},
+                            "sensors": [
+                                {"id": 501, "parameter": {"name": "pm25", "units": "ug/m3"}},
+                                {"id": 502, "parameter": {"name": "no2", "units": "ug/m3"}},
+                                {"id": 503, "parameter": {"name": "so2", "units": "ug/m3"}},
+                            ],
+                        }
+                    ]
+                },
+            )
+        if "/v3/locations/301/latest" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {"sensorsId": 501, "value": 40.0, "datetime": {"utc": fresh_ts}},
+                        {"sensorsId": 502, "value": 25.0, "datetime": {"utc": fresh_ts}},
+                        {"sensorsId": 503, "value": 10.0, "datetime": {"utc": fresh_ts}},
+                    ]
+                },
+            )
+        if "/v3/sensors/501/hours" in url:
+            return httpx.Response(200, json={"results": hourly_rows})
+        if "/v3/sensors/502/hours" in url or "/v3/sensors/503/hours" in url:
+            return httpx.Response(200, json={"results": hourly_rows})
+        if "air-quality-api.open-meteo.com" in url:
+            return httpx.Response(200, json=_open_meteo_aq_payload())
+        if "api.open-meteo.com" in url:
+            return httpx.Response(200, json=_open_meteo_weather_payload())
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    with _make_mock_client(handler) as http_client:
+        oaq = OpenAQClient(
+            api_key="test-key", http_client=http_client, sleep_fn=lambda _: None, enable_hours=True
+        )
+        om = OpenMeteoClient(http_client=http_client)
+        pollutants, is_prov, _, prov, _ = resolve_environmental_data(
+            23.0369, 72.5542, openaq_client=oaq, open_meteo_client=om, now_utc=NOW
+        )
+
+    assert prov.air_quality_source == DataSourceType.OPENAQ_GROUND
+    assert prov.aggregation_method == "idw_24h"
+    assert prov.hours_endpoints_queried == 3
+    assert is_prov is False  # >= 16 hourly buckets across used sensors
+    assert pollutants.pm25 == pytest.approx(75.0)
+
+    # Now simulate HTTP 429 on /hours -> falls back gracefully to fresh /latest (provisional)
+    def handler_429(request: httpx.Request) -> httpx.Response:
+        if "/hours" in str(request.url):
+            return httpx.Response(429)
+        return handler(request)
+
+    with _make_mock_client(handler_429) as http_client:
+        oaq = OpenAQClient(
+            api_key="test-key", http_client=http_client, sleep_fn=lambda _: None, enable_hours=True
+        )
+        om = OpenMeteoClient(http_client=http_client)
+        pollutants_rl, is_prov_rl, _, prov_rl, _ = resolve_environmental_data(
+            23.0369, 72.5542, openaq_client=oaq, open_meteo_client=om, now_utc=NOW
+        )
+
+    assert prov_rl.air_quality_source == DataSourceType.OPENAQ_GROUND
+    assert prov_rl.aggregation_method == "idw_latest"
+    assert is_prov_rl is True
+    assert pollutants_rl.pm25 == pytest.approx(40.0)
+
+
+def test_city_pool_cache_avoids_repeat_openaq_calls():
+    from epihealth_probe.cache import TTLCache
+    from epihealth_probe.city_config import load_city_config
+
+    fresh_ts = (NOW - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+    openaq_location_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal openaq_location_calls
+        url = str(request.url)
+        if url.startswith("https://api.openaq.org/v3/locations?"):
+            openaq_location_calls += 1
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": 401,
+                            "name": "Navrangpura St",
+                            "provider": {"name": "CPCB"},
+                            "coordinates": {"latitude": 23.0369, "longitude": 72.5542},
+                            "distance": 100.0,
+                            "datetimeLast": {"utc": fresh_ts},
+                            "sensors": [
+                                {"id": 601, "parameter": {"name": "pm25", "units": "ug/m3"}},
+                                {"id": 602, "parameter": {"name": "pm10", "units": "ug/m3"}},
+                                {"id": 603, "parameter": {"name": "no2", "units": "ug/m3"}},
+                            ],
+                        }
+                    ]
+                },
+            )
+        if "/v3/locations/401/latest" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {"sensorsId": 601, "value": 55.0, "datetime": {"utc": fresh_ts}},
+                        {"sensorsId": 602, "value": 110.0, "datetime": {"utc": fresh_ts}},
+                        {"sensorsId": 603, "value": 30.0, "datetime": {"utc": fresh_ts}},
+                    ]
+                },
+            )
+        if "air-quality-api.open-meteo.com" in url:
+            return httpx.Response(200, json=_open_meteo_aq_payload())
+        if "api.open-meteo.com" in url:
+            return httpx.Response(200, json=_open_meteo_weather_payload())
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    city_cfg = load_city_config("ahmedabad")
+    pool_cache = TTLCache(default_ttl_seconds=900)
+
+    with _make_mock_client(handler) as http_client:
+        oaq = OpenAQClient(api_key="test-key", http_client=http_client, sleep_fn=lambda _: None)
+        om = OpenMeteoClient(http_client=http_client)
+        _, _, _, prov1, _ = resolve_environmental_data(
+            23.0369,
+            72.5542,
+            openaq_client=oaq,
+            open_meteo_client=om,
+            city_config=city_cfg,
+            city_pool_cache=pool_cache,
+            now_utc=NOW,
+        )
+        _, _, _, prov2, _ = resolve_environmental_data(
+            23.0225,
+            72.5714,
+            openaq_client=oaq,
+            open_meteo_client=om,
+            city_config=city_cfg,
+            city_pool_cache=pool_cache,
+            now_utc=NOW,
+        )
+
+    assert openaq_location_calls == 1
+    assert prov1.city_pool_cache_hit is False
+    assert prov2.city_pool_cache_hit is True
+
+
+def test_outside_city_coverage_radius_never_reuses_city_pool_cache():
+    from epihealth_probe.cache import TTLCache
+    from epihealth_probe.city_config import load_city_config
+
+    fresh_ts = (NOW - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+    openaq_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal openaq_calls
+        url = str(request.url)
+        if url.startswith("https://api.openaq.org/v3/locations?"):
+            openaq_calls += 1
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": 401,
+                            "name": "Navrangpura St",
+                            "provider": {"name": "CPCB"},
+                            "coordinates": {"latitude": 23.0369, "longitude": 72.5542},
+                            "distance": 100.0,
+                            "datetimeLast": {"utc": fresh_ts},
+                            "sensors": [
+                                {"id": 601, "parameter": {"name": "pm25", "units": "ug/m3"}},
+                                {"id": 602, "parameter": {"name": "pm10", "units": "ug/m3"}},
+                                {"id": 603, "parameter": {"name": "no2", "units": "ug/m3"}},
+                            ],
+                        }
+                    ]
+                },
+            )
+        if "/v3/locations/401/latest" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {"sensorsId": 601, "value": 99.0, "datetime": {"utc": fresh_ts}},
+                        {"sensorsId": 602, "value": 180.0, "datetime": {"utc": fresh_ts}},
+                        {"sensorsId": 603, "value": 45.0, "datetime": {"utc": fresh_ts}},
+                    ]
+                },
+            )
+        if "air-quality-api.open-meteo.com" in url:
+            return httpx.Response(200, json=_open_meteo_aq_payload())
+        if "api.open-meteo.com" in url:
+            return httpx.Response(200, json=_open_meteo_weather_payload())
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    city_cfg = load_city_config("ahmedabad")
+    pool_cache = TTLCache(default_ttl_seconds=900)
+
+    with _make_mock_client(handler) as http_client:
+        oaq = OpenAQClient(api_key="test-key", http_client=http_client, sleep_fn=lambda _: None)
+        om = OpenMeteoClient(http_client=http_client)
+        # Warm Ahmedabad city pool cache
+        _, _, _, prov_ahd, _ = resolve_environmental_data(
+            23.0369,
+            72.5542,
+            openaq_client=oaq,
+            open_meteo_client=om,
+            city_config=city_cfg,
+            city_pool_cache=pool_cache,
+            now_utc=NOW,
+        )
+        assert prov_ahd.air_quality_source == DataSourceType.OPENAQ_GROUND
+
+        # Query Dehradun (~950 km away) against city=ahmedabad -> must NOT reuse Ahmedabad pool!
+        poll_out, is_prov_out, _, prov_out, stations_out = resolve_environmental_data(
+            30.2997,
+            78.0649,
+            openaq_client=oaq,
+            open_meteo_client=om,
+            city_config=city_cfg,
+            city_pool_cache=pool_cache,
+            now_utc=NOW,
+        )
+
+    assert openaq_calls == 1
+    assert prov_out.outside_city_coverage is True
+    assert (prov_out.distance_from_city_center_km or 0.0) > 900.0
+    assert prov_out.city_pool_cache_hit is False
+    assert prov_out.stations_used_count == 0
+    assert stations_out == []
+    assert prov_out.air_quality_source == DataSourceType.OPEN_METEO_FALLBACK
+    assert is_prov_out is True
+    assert poll_out.pm25 == pytest.approx(70.0)  # Open-Meteo local AQ, NOT Ahmedabad's 99.0!

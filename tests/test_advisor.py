@@ -1,9 +1,17 @@
-"""Unit tests for deterministic rule-based health and dietary advisor."""
+"""Unit tests for deterministic rule-based health, HAP heat alert, and dietary advisor."""
 
-from epihealth_probe.advisor import evaluate_advisory, load_rules
+from epihealth_probe.advisor import (
+    evaluate_advisory,
+    evaluate_heat_action_plan,
+    load_rules,
+)
+from epihealth_probe.city_config import load_city_config
 from epihealth_probe.models import (
     CPCBAQIResult,
+    HAPAlertLevel,
     MatchedHazardZone,
+    OfficialAlertItem,
+    OfficialAlertStatus,
     SafetyStatus,
     WeatherObservation,
 )
@@ -132,3 +140,87 @@ def test_geofence_override_on_good_ambient_aqi():
     assert res.zone_safety_status == SafetyStatus.UNHEALTHY
     assert "GEOFENCE_PM_CORRIDOR" in res.matched_rule_ids
     assert "AQI_GOOD_BASELINE" not in res.matched_rule_ids
+
+
+def test_cofiring_aqi_and_geofence_deduplicates_dietary_guidance():
+    rules = load_rules()
+    weather = WeatherObservation(
+        temperature_c=28.0,
+        apparent_temperature_c=26.0,
+        relative_humidity_pct=30.0,
+        precipitation_mm=0.0,
+        uv_index=2.0,
+    )
+    pm_zone = MatchedHazardZone(
+        zone_id="ahd_demo_pm_corridor_01",
+        name="PM Corridor",
+        hazard_type="pm_corridor",
+        severity=SafetyStatus.UNHEALTHY,
+        is_synthetic_demo=True,
+    )
+    res = evaluate_advisory(_aqi(120), weather, [pm_zone], rules=rules)
+    assert "AQI_MODERATE_UNHEALTHY" in res.matched_rule_ids
+    assert "GEOFENCE_PM_CORRIDOR" in res.matched_rule_ids
+    amla_lines = [d for d in res.dietary_hydration_guidance if "amla" in d.lower()]
+    assert len(amla_lines) == 1
+
+
+def test_ahmedabad_hap_continuous_boundaries():
+    city_cfg = load_city_config("ahmedabad")
+    cases = [
+        (41.0, HAPAlertLevel.WHITE, SafetyStatus.SAFE),
+        (41.05, HAPAlertLevel.YELLOW, SafetyStatus.CAUTION),
+        (43.0, HAPAlertLevel.YELLOW, SafetyStatus.CAUTION),
+        (43.05, HAPAlertLevel.ORANGE, SafetyStatus.UNHEALTHY),
+        (44.9, HAPAlertLevel.ORANGE, SafetyStatus.UNHEALTHY),
+        (45.0, HAPAlertLevel.RED, SafetyStatus.HIGH_RISK),
+    ]
+    for max_t, expected_level, expected_sev in cases:
+        hap, _ = evaluate_heat_action_plan(
+            WeatherObservation(temperature_c=38.0, daily_max_temperature_c=max_t),
+            city_cfg,
+        )
+        assert hap.level == expected_level
+        assert hap.severity == expected_sev
+
+
+def test_hap_and_official_alert_integration():
+    rules = load_rules()
+    city_cfg = load_city_config("ahmedabad")
+    weather = WeatherObservation(
+        temperature_c=42.0,
+        apparent_temperature_c=42.5,
+        daily_max_temperature_c=45.2,
+        relative_humidity_pct=25.0,
+        precipitation_mm=0.0,
+        uv_index=7.0,
+    )
+    hap, hap_cfg = evaluate_heat_action_plan(weather, city_cfg)
+    assert hap.level == HAPAlertLevel.RED
+
+    official = OfficialAlertStatus(
+        source="NDMA SACHET / IMD CAP RSS",
+        feed_url="https://example.com/rss.xml",
+        status="ACTIVE_ALERTS",
+        alerts=[
+            OfficialAlertItem(
+                identifier="imd-1",
+                headline="Heatwave Orange Alert for Ahmedabad district",
+            )
+        ],
+    )
+    res = evaluate_advisory(
+        _aqi(40),
+        weather,
+        [],
+        rules=rules,
+        heat_alert=hap,
+        heat_level_cfg=hap_cfg,
+        official_alerts=official,
+    )
+    assert res.zone_safety_status == SafetyStatus.HIGH_RISK
+    assert "HAP_RED" in res.matched_rule_ids
+    assert "OFFICIAL_CAP_ALERT" in res.matched_rule_ids
+    # HEAT_HIGH_RISK_HEATWAVE and HAP_RED share heat_electrolytes topic -> deduplicated to 1 line
+    ors_lines = [d for d in res.dietary_hydration_guidance if "ors" in d.lower()]
+    assert len(ors_lines) == 1
