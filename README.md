@@ -8,16 +8,14 @@ Early live probing across Indian cities showed why a caching backend is essentia
 
 ## Screenshots
 
+### 1. Ahmedabad Navrangpura Preset (`23.0369, 72.5542`)
 ![Ahmedabad Navrangpura preset showing CPCB AQI, AMC Heat Action Plan status, official alert status, matched synthetic hazard zone, and deduplicated preventive/dietary guidance](docs/demo_navrangpura.png)
 
-<details>
-<summary>Additional views: 35 km out-of-coverage guard (New Delhi) &amp; expanded Technical Details</summary>
-
+### 2. Out-of-Coverage 35 km Guard (New Delhi `28.6139, 77.2090`)
 ![Out-of-coverage 35 km fallback guard tested with New Delhi (28.6139, 77.2090)](docs/demo_out_of_coverage.png)
 
+### 3. Expanded Technical Details (Provenance, Cache & Raw JSON)
 ![Expanded Technical Details drawer showing station counts and cache telemetry](docs/demo_details.png)
-
-</details>
 
 ---
 
