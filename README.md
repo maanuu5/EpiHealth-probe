@@ -1,6 +1,6 @@
-# EpiHealth: Ahmedabad Public Health & Environmental PoC
+# Ahmedabad Public Health & Environmental PoC
 
-This is a Python and FastAPI backend proof-of-concept for **Ahmedabad**, built for the **EpiHealth** GSoC 2027 code challenge. It is designed to sit behind a future Android app and includes a simple browser page (`GET /`) so you can test GPS coordinates and presets live. Putting the API calls and caching on the backend keeps the phone app fast, avoids OpenAQ rate limits, and filters out stale station readings before computing health advice.
+This is a Python and FastAPI backend proof-of-concept for **Ahmedabad**, built for **EpiHealth**. It is designed to sit behind a future Android app and includes a simple browser page (`GET /`) so you can test GPS coordinates and presets live. Putting the API calls and caching on the backend keeps the phone app fast, avoids OpenAQ rate limits, and filters out stale station readings before computing health advice.
 
 [Why a Backend](#why-a-backend) · [Demo](#demo) · [How Decisions Work](#how-decisions-work) · [Architecture & Data Sources](#architecture--data-sources) · [Limitations](#limitations) · [How to Run](#how-to-run) · [Sample Output](#sample-output)
 
