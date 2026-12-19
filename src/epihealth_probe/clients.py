@@ -1,15 +1,20 @@
-"""HTTP clients for OpenAQ v3, Open-Meteo Air Quality, and Open-Meteo Weather."""
+"""HTTP clients, city-pool caching, and multi-station IDW/median aggregation."""
 
 from __future__ import annotations
 
 import logging
+import math
 import os
+import statistics
 import time
-from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 import httpx
 
+from epihealth_probe.cache import TTLCache
+from epihealth_probe.city_config import CityConfig
 from epihealth_probe.cpcb_aqi import co_ug_m3_to_mg_m3
 from epihealth_probe.models import (
     DataSourceType,
@@ -47,9 +52,28 @@ _PARAM_ALIASES: dict[str, str] = {
     "co": "co",
 }
 
+CPCB_PARAMETERS: tuple[str, ...] = ("pm25", "pm10", "no2", "so2", "o3", "co")
+
 
 class ExternalAPIError(RuntimeError):
     """Raised when an external API returns an HTTP or payload-level error."""
+
+
+class RateLimitError(ExternalAPIError):
+    """Raised specifically when OpenAQ returns HTTP 429."""
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance between two coordinates in kilometers."""
+    r_km = 6371.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lam = math.radians(lon2 - lon1)
+    a = (
+        math.sin(d_phi / 2.0) ** 2
+        + math.cos(phi1) * math.cos(phi2) * math.sin(d_lam / 2.0) ** 2
+    )
+    return 2.0 * r_km * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
 
 
 def parse_iso_utc(value: str | None) -> datetime | None:
@@ -68,20 +92,25 @@ def parse_iso_utc(value: str | None) -> datetime | None:
 def classify_freshness(
     dt_utc: datetime | None,
     now_utc: datetime | None = None,
+    *,
+    fresh_hours: float = 6.0,
+    stale_hours: float = 72.0,
 ) -> tuple[FreshnessStatus, float | None]:
     """Classify reading/station freshness: FRESH <= 6h, STALE <= 72h, INACTIVE > 72h."""
     if dt_utc is None:
         return FreshnessStatus.INACTIVE, None
     ref = now_utc or datetime.now(timezone.utc)
     age_hours = max(0.0, (ref - dt_utc).total_seconds() / 3600.0)
-    if age_hours <= 6.0:
+    if age_hours <= fresh_hours:
         return FreshnessStatus.FRESH, round(age_hours, 2)
-    if age_hours <= 72.0:
+    if age_hours <= stale_hours:
         return FreshnessStatus.STALE, round(age_hours, 2)
     return FreshnessStatus.INACTIVE, round(age_hours, 2)
 
 
-def normalize_concentration(parameter: str, value: float, unit: str) -> tuple[float | None, str | None]:
+def normalize_concentration(
+    parameter: str, value: float, unit: str
+) -> tuple[float | None, str | None]:
     """Normalize an OpenAQ reading to CPCB units (ug/m3; mg/m3 for CO)."""
     canonical = _PARAM_ALIASES.get(parameter.lower().strip())
     if not canonical or value < 0:
@@ -137,13 +166,19 @@ def _request_with_retry(
             resp = client.request(method, url, params=params, headers=headers)
             if resp.status_code in {429, 502, 503, 504} and attempt < max_retries:
                 retry_after = resp.headers.get("Retry-After")
-                delay = float(retry_after) if retry_after and retry_after.isdigit() else 0.75 * (2**attempt)
+                delay = (
+                    float(retry_after)
+                    if retry_after and retry_after.isdigit()
+                    else 0.75 * (2**attempt)
+                )
                 sleep_fn(min(delay, 5.0))
                 continue
             resp.raise_for_status()
             return resp
         except httpx.HTTPStatusError as exc:
             last_exc = exc
+            if exc.response.status_code == 429 and attempt >= max_retries:
+                raise RateLimitError(f"HTTP 429 rate-limited from {url}") from exc
             if exc.response.status_code not in {429, 502, 503, 504} or attempt >= max_retries:
                 raise ExternalAPIError(
                     f"HTTP {exc.response.status_code} from {url}"
@@ -157,8 +192,50 @@ def _request_with_retry(
     raise ExternalAPIError(f"Failed request to {url}: {last_exc}")
 
 
+def _mean_valid(values: list[float | None]) -> float | None:
+    clean = [float(v) for v in values if v is not None and v >= 0]
+    if not clean:
+        return None
+    return sum(clean) / len(clean)
+
+
+def _rolling_8h_max(values: list[float | None]) -> float | None:
+    """Compute maximum 8-hour rolling average over an hourly series."""
+    if not values:
+        return None
+    if len(values) < 8:
+        return _mean_valid(values)
+    max_avg: float | None = None
+    for i in range(0, len(values) - 7):
+        window = [float(v) for v in values[i : i + 8] if v is not None and v >= 0]
+        if len(window) >= 6:
+            avg = sum(window) / len(window)
+            if max_avg is None or avg > max_avg:
+                max_avg = avg
+    return max_avg if max_avg is not None else _mean_valid(values)
+
+
+def compute_cpcb_metric_from_hourly(
+    canonical_param: str,
+    hourly_values: list[float],
+) -> float | None:
+    """Compute CPCB-aligned 24h mean (PM/NO2/SO2) or 8h rolling max (CO/O3) from hourly series."""
+    if not hourly_values:
+        return None
+    series: list[float | None] = [v for v in hourly_values if v >= 0]
+    if not series:
+        return None
+    if canonical_param == "co":
+        return _rolling_8h_max(series)
+    if canonical_param == "o3":
+        o3_8h = _rolling_8h_max(series)
+        o3_1h_max = max(v for v in series if v is not None)
+        return o3_1h_max if o3_1h_max > 208.0 else o3_8h
+    return _mean_valid(series)
+
+
 class OpenAQClient:
-    """Client for OpenAQ v3 ground-truth air quality station discovery and readings."""
+    """Client for OpenAQ v3 ground-truth air quality station discovery, latest, and 24h hours."""
 
     def __init__(
         self,
@@ -167,14 +244,59 @@ class OpenAQClient:
         http_client: httpx.Client | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         max_stations_to_query: int = 5,
+        max_stations_hours: int = 3,
+        enable_hours: bool = False,
+        fresh_hours: float = 6.0,
+        stale_hours: float = 72.0,
     ) -> None:
-        self.api_key = (api_key if api_key is not None else os.getenv("OPENAQ_API_KEY", "")).strip()
+        self.api_key = (
+            api_key if api_key is not None else os.getenv("OPENAQ_API_KEY", "")
+        ).strip()
         self._external_client = http_client
         self._sleep_fn = sleep_fn
         self.max_stations_to_query = max_stations_to_query
+        self.max_stations_hours = max_stations_hours
+        self.enable_hours = enable_hours
+        self.fresh_hours = fresh_hours
+        self.stale_hours = stale_hours
 
     def _headers(self) -> dict[str, str]:
         return {"X-API-Key": self.api_key}
+
+    def _fetch_sensor_hours(
+        self,
+        client: httpx.Client,
+        sensor_id: int,
+        canonical_param: str,
+        unit: str,
+        datetime_from_iso: str,
+    ) -> tuple[float | None, int, str | None]:
+        """Query /v3/sensors/{id}/hours for 24h averaging; returns (metric, count, warning)."""
+        resp = _request_with_retry(
+            client,
+            "GET",
+            f"{OPENAQ_BASE_URL}/sensors/{sensor_id}/hours",
+            params={"datetime_from": datetime_from_iso, "limit": 24},
+            headers=self._headers(),
+            max_retries=1,
+            sleep_fn=self._sleep_fn,
+        )
+        results = resp.json().get("results", [])
+        normalized: list[float] = []
+        warn: str | None = None
+        for row in results:
+            val = row.get("value")
+            if val is None or float(val) < 0:
+                continue
+            row_unit = str((row.get("parameter") or {}).get("units") or unit)
+            norm_val, w = normalize_concentration(canonical_param, float(val), row_unit)
+            if w:
+                warn = w
+                continue
+            if norm_val is not None:
+                normalized.append(norm_val)
+        metric = compute_cpcb_metric_from_hourly(canonical_param, normalized)
+        return metric, len(normalized), warn
 
     def fetch_nearby_stations(
         self,
@@ -184,15 +306,30 @@ class OpenAQClient:
         radius_m: int = 25000,
         limit: int = 100,
         now_utc: datetime | None = None,
-    ) -> tuple[list[OpenAQStationSummary], float, list[str]]:
-        """Discover stations within 25 km and query latest readings for up to 5 closest recent stations."""
+        enable_hours: bool | None = None,
+        max_stations_to_query: int | None = None,
+        max_stations_hours: int | None = None,
+        fresh_hours: float | None = None,
+        stale_hours: float | None = None,
+    ) -> tuple[list[OpenAQStationSummary], float, list[str], int]:
+        """Discover stations within 25 km and query latest + optional 24h sensor histories."""
         if not self.api_key:
             raise ExternalAPIError("OPENAQ_API_KEY is not set.")
         if radius_m <= 0 or radius_m > 25000:
             raise ValueError("OpenAQ v3 radius must be in (0, 25000] meters.")
 
         ref_now = now_utc or datetime.now(timezone.utc)
+        use_hours = self.enable_hours if enable_hours is None else enable_hours
+        eff_fresh_hours = self.fresh_hours if fresh_hours is None else fresh_hours
+        eff_stale_hours = self.stale_hours if stale_hours is None else stale_hours
+        n_latest = (
+            self.max_stations_to_query
+            if max_stations_to_query is None
+            else max_stations_to_query
+        )
+        n_hours = self.max_stations_hours if max_stations_hours is None else max_stations_hours
         warnings: list[str] = []
+        hours_queried = 0
         t0 = time.perf_counter()
 
         own_client = self._external_client is None
@@ -218,7 +355,12 @@ class OpenAQClient:
                 coords = loc.get("coordinates") or {}
                 dt_last_str = (loc.get("datetimeLast") or {}).get("utc")
                 dt_last = parse_iso_utc(dt_last_str)
-                freshness, _ = classify_freshness(dt_last, ref_now)
+                freshness, _ = classify_freshness(
+                    dt_last,
+                    ref_now,
+                    fresh_hours=eff_fresh_hours,
+                    stale_hours=eff_stale_hours,
+                )
 
                 sensor_map: dict[int, tuple[str, str]] = {}
                 for sensor in loc.get("sensors") or []:
@@ -260,14 +402,13 @@ class OpenAQClient:
             )
             to_query = [
                 s for s in candidates if s.freshness != FreshnessStatus.INACTIVE
-            ][: self.max_stations_to_query]
+            ][:n_latest]
             if not to_query and candidates:
-                # Query closest stations even if metadata datetimeLast was inactive/missing to verify.
-                to_query = candidates[: min(2, self.max_stations_to_query)]
+                to_query = candidates[: min(2, n_latest)]
 
             for idx, station in enumerate(to_query):
                 if idx > 0:
-                    self._sleep_fn(0.2)
+                    self._sleep_fn(0.15)
                 try:
                     latest_resp = _request_with_retry(
                         client,
@@ -291,7 +432,12 @@ class OpenAQClient:
                     if val is None or pname == "unknown":
                         continue
                     dt_utc = parse_iso_utc((item.get("datetime") or {}).get("utc"))
-                    r_freshness, age_h = classify_freshness(dt_utc, ref_now)
+                    r_freshness, age_h = classify_freshness(
+                        dt_utc,
+                        ref_now,
+                        fresh_hours=eff_fresh_hours,
+                        stale_hours=eff_stale_hours,
+                    )
                     readings.append(
                         SensorReading(
                             sensor_id=sid,
@@ -305,8 +451,96 @@ class OpenAQClient:
                     )
                 station.readings = readings
 
+            # Query 24h /v3/sensors/{id}/hours only for top N fresh stations and CPCB sensors.
+            if use_hours and n_hours > 0:
+                datetime_from_iso = (ref_now - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                fresh_with_cpcb: list[OpenAQStationSummary] = []
+                for st in to_query:
+                    has_fresh_cpcb = any(
+                        r.freshness == FreshnessStatus.FRESH
+                        and _PARAM_ALIASES.get(r.parameter.lower().strip()) in CPCB_PARAMETERS
+                        for r in st.readings
+                    )
+                    if has_fresh_cpcb:
+                        fresh_with_cpcb.append(st)
+                    if len(fresh_with_cpcb) >= n_hours:
+                        break
+
+                tasks: list[tuple[OpenAQStationSummary, int, str, str]] = []
+                for st in fresh_with_cpcb:
+                    seen_params: set[str] = set()
+                    for r in st.readings:
+                        if r.freshness != FreshnessStatus.FRESH:
+                            continue
+                        canon = _PARAM_ALIASES.get(r.parameter.lower().strip())
+                        if not canon or canon in seen_params:
+                            continue
+                        seen_params.add(canon)
+                        tasks.append((st, r.sensor_id, canon, r.unit))
+
+                if tasks:
+                    rate_limited = False
+                    # Bounded concurrency (max 3 workers) avoids burst 429s on OpenAQ.
+                    if self._external_client is not None:
+                        # MockTransport / injected client: run sequentially in caller thread.
+                        for st, sid, canon, unit in tasks:
+                            if rate_limited:
+                                break
+                            try:
+                                hours_queried += 1
+                                metric, count, warn = self._fetch_sensor_hours(
+                                    client, sid, canon, unit, datetime_from_iso
+                                )
+                                if warn:
+                                    warnings.append(f"Station {st.location_id}: {warn}")
+                                if metric is not None and count > 0:
+                                    st.hourly_averages[canon] = round(metric, 4)
+                                    st.hourly_sample_counts[canon] = count
+                            except RateLimitError as exc:
+                                rate_limited = True
+                                warnings.append(
+                                    f"OpenAQ /hours rate-limited ({exc}); falling back to fresh /latest readings."
+                                )
+                            except ExternalAPIError as exc:
+                                warnings.append(
+                                    f"OpenAQ /hours skipped for sensor {sid}: {exc}"
+                                )
+                    else:
+                        with ThreadPoolExecutor(max_workers=3) as pool:
+                            fut_map = {
+                                pool.submit(
+                                    self._fetch_sensor_hours,
+                                    client,
+                                    sid,
+                                    canon,
+                                    unit,
+                                    datetime_from_iso,
+                                ): (st, sid, canon)
+                                for st, sid, canon, unit in tasks
+                            }
+                            for fut in as_completed(fut_map):
+                                st, sid, canon = fut_map[fut]
+                                hours_queried += 1
+                                try:
+                                    metric, count, warn = fut.result()
+                                    if warn:
+                                        warnings.append(f"Station {st.location_id}: {warn}")
+                                    if metric is not None and count > 0:
+                                        st.hourly_averages[canon] = round(metric, 4)
+                                        st.hourly_sample_counts[canon] = count
+                                except RateLimitError as exc:
+                                    if not rate_limited:
+                                        rate_limited = True
+                                        warnings.append(
+                                            f"OpenAQ /hours rate-limited ({exc}); using fresh /latest readings."
+                                        )
+                                except ExternalAPIError as exc:
+                                    warnings.append(
+                                        f"OpenAQ /hours skipped for sensor {sid}: {exc}"
+                                    )
+
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            return stations, latency_ms, warnings
+            return stations, latency_ms, warnings, hours_queried
         finally:
             if own_client:
                 client.close()
@@ -316,29 +550,6 @@ def _check_open_meteo_error(payload: dict[str, Any], url: str) -> None:
     if payload.get("error"):
         reason = payload.get("reason") or "Unknown Open-Meteo error"
         raise ExternalAPIError(f"Open-Meteo payload error from {url}: {reason}")
-
-
-def _mean_valid(values: list[float | None]) -> float | None:
-    clean = [float(v) for v in values if v is not None and v >= 0]
-    if not clean:
-        return None
-    return sum(clean) / len(clean)
-
-
-def _rolling_8h_max(values: list[float | None]) -> float | None:
-    """Compute maximum 8-hour rolling average over an hourly series."""
-    if not values:
-        return None
-    if len(values) < 8:
-        return _mean_valid(values)
-    max_avg: float | None = None
-    for i in range(0, len(values) - 7):
-        window = [float(v) for v in values[i : i + 8] if v is not None and v >= 0]
-        if len(window) >= 6:
-            avg = sum(window) / len(window)
-            if max_avg is None or avg > max_avg:
-                max_avg = avg
-    return max_avg if max_avg is not None else _mean_valid(values)
 
 
 class OpenMeteoClient:
@@ -351,6 +562,8 @@ class OpenMeteoClient:
         self,
         lat: float,
         lon: float,
+        *,
+        timezone_name: str = "Asia/Kolkata",
     ) -> tuple[PollutantInputs, dict[str, int | float | None], float]:
         """Fetch Open-Meteo Air Quality and compute 24h means / 8h rolling maxima."""
         t0 = time.perf_counter()
@@ -364,7 +577,7 @@ class OpenMeteoClient:
                 params={
                     "latitude": round(lat, 4),
                     "longitude": round(lon, 4),
-                    "timezone": "Asia/Kolkata",
+                    "timezone": timezone_name,
                     "past_hours": 24,
                     "forecast_hours": 1,
                     "current": (
@@ -385,7 +598,6 @@ class OpenMeteoClient:
             times: list[str] = hourly.get("time") or []
             current_time = current.get("time")
 
-            # Exclude future forecast slots so the averaging window covers past <=24h.
             cutoff_idx = len(times)
             if current_time and current_time in times:
                 cutoff_idx = times.index(current_time) + 1
@@ -409,11 +621,7 @@ class OpenMeteoClient:
             o3_8h_max = _rolling_8h_max(o3_series)
             o3_1h_valid = [float(v) for v in o3_series if v is not None and v >= 0]
             o3_1h_max = max(o3_1h_valid) if o3_1h_valid else None
-            # Per CPCB O3 convention: 8h max up to 208 ug/m3; 1h max above 208 ug/m3.
-            if o3_1h_max is not None and o3_1h_max > 208.0:
-                o3 = o3_1h_max
-            else:
-                o3 = o3_8h_max
+            o3 = o3_1h_max if (o3_1h_max is not None and o3_1h_max > 208.0) else o3_8h_max
 
             pollutants = PollutantInputs(
                 pm25=round(pm25, 2) if pm25 is not None else None,
@@ -434,8 +642,14 @@ class OpenMeteoClient:
             if own_client:
                 client.close()
 
-    def fetch_weather(self, lat: float, lon: float) -> tuple[WeatherObservation, float]:
-        """Fetch current weather conditions from Open-Meteo Forecast API."""
+    def fetch_weather(
+        self,
+        lat: float,
+        lon: float,
+        *,
+        timezone_name: str = "Asia/Kolkata",
+    ) -> tuple[WeatherObservation, float]:
+        """Fetch current weather and today's daily max temperature from Open-Meteo Forecast."""
         t0 = time.perf_counter()
         own_client = self._external_client is None
         client = self._external_client or httpx.Client(timeout=15.0)
@@ -447,21 +661,31 @@ class OpenMeteoClient:
                 params={
                     "latitude": round(lat, 4),
                     "longitude": round(lon, 4),
-                    "timezone": "Asia/Kolkata",
+                    "timezone": timezone_name,
                     "current": (
                         "temperature_2m,relative_humidity_2m,"
                         "apparent_temperature,precipitation,weather_code"
                     ),
+                    "daily": "temperature_2m_max",
+                    "forecast_days": 1,
                 },
             )
             payload = resp.json()
             _check_open_meteo_error(payload, OPEN_METEO_WEATHER_URL)
             current = payload.get("current") or {}
+            daily = payload.get("daily") or {}
+            daily_max_list = daily.get("temperature_2m_max") or []
+            daily_max = (
+                float(daily_max_list[0])
+                if daily_max_list and daily_max_list[0] is not None
+                else None
+            )
 
             obs = WeatherObservation(
                 temperature_c=current.get("temperature_2m"),
                 relative_humidity_pct=current.get("relative_humidity_2m"),
                 apparent_temperature_c=current.get("apparent_temperature"),
+                daily_max_temperature_c=daily_max,
                 precipitation_mm=current.get("precipitation"),
                 weather_code=current.get("weather_code"),
             )
@@ -474,21 +698,41 @@ class OpenMeteoClient:
 
 def aggregate_fresh_openaq_pollutants(
     stations: list[OpenAQStationSummary],
-) -> tuple[PollutantInputs, list[str]]:
-    """Aggregate normalized fresh (<= 6h) OpenAQ readings, prioritizing closest stations."""
-    warnings: list[str] = []
-    chosen: dict[str, float] = {}
+    *,
+    target_lat: float | None = None,
+    target_lon: float | None = None,
+    method: str = "idw",
+    idw_min_distance_km: float = 1.0,
+) -> tuple[PollutantInputs, dict[str, Any]]:
+    """Aggregate fresh OpenAQ pollutants across multiple stations via damped IDW or median.
 
-    ordered = sorted(
-        stations,
-        key=lambda s: s.distance_m if s.distance_m is not None else float("inf"),
-    )
-    for station in ordered:
+    Prefers 24h hourly averages (`station.hourly_averages`) when available and falls back
+    to normalized fresh (`<= 6h`) `/latest` readings per station-parameter pair.
+    """
+    warnings: list[str] = []
+    # param -> list of (station_id, distance_km, value, used_hours, sample_count)
+    samples: dict[str, list[tuple[int, float, float, bool, int]]] = {
+        p: [] for p in CPCB_PARAMETERS
+    }
+    readings_used = 0
+    readings_skipped_stale = 0
+
+    for station in stations:
+        if target_lat is not None and target_lon is not None:
+            dist_km = haversine_km(target_lat, target_lon, station.latitude, station.longitude)
+        elif station.distance_m is not None:
+            dist_km = station.distance_m / 1000.0
+        else:
+            dist_km = 1.0
+
+        fresh_latest_by_param: dict[str, float] = {}
         for reading in station.readings:
-            if reading.freshness != FreshnessStatus.FRESH:
-                continue
             canonical = _PARAM_ALIASES.get(reading.parameter.lower().strip())
-            if not canonical or canonical in chosen:
+            if reading.freshness != FreshnessStatus.FRESH:
+                if canonical in CPCB_PARAMETERS:
+                    readings_skipped_stale += 1
+                continue
+            if not canonical or canonical in fresh_latest_by_param:
                 continue
             norm_val, warn = normalize_concentration(
                 reading.parameter, reading.value, reading.unit
@@ -497,9 +741,78 @@ def aggregate_fresh_openaq_pollutants(
                 warnings.append(f"Station {station.location_id}: {warn}")
                 continue
             if norm_val is not None:
-                chosen[canonical] = round(norm_val, 4)
+                fresh_latest_by_param[canonical] = norm_val
 
-    return PollutantInputs(**chosen), warnings
+        for param in CPCB_PARAMETERS:
+            if param in station.hourly_averages:
+                samples[param].append(
+                    (
+                        station.location_id,
+                        dist_km,
+                        station.hourly_averages[param],
+                        True,
+                        station.hourly_sample_counts.get(param, 0),
+                    )
+                )
+                readings_used += 1
+            elif param in fresh_latest_by_param:
+                samples[param].append(
+                    (
+                        station.location_id,
+                        dist_km,
+                        fresh_latest_by_param[param],
+                        False,
+                        1,
+                    )
+                )
+                readings_used += 1
+
+    aggregated: dict[str, float] = {}
+    used_station_ids: set[int] = set()
+    used_hourly_flags: list[bool] = []
+    hourly_counts: list[int] = []
+
+    use_median = method.strip().lower() == "median"
+    floor_km = max(0.1, idw_min_distance_km)
+
+    for param, entries in samples.items():
+        if not entries:
+            continue
+        for sid, _, _, is_hourly, h_count in entries:
+            used_station_ids.add(sid)
+            used_hourly_flags.append(is_hourly)
+            if is_hourly:
+                hourly_counts.append(h_count)
+
+        if use_median:
+            val = statistics.median(e[2] for e in entries)
+        else:
+            # Damped IDW weight: 1 / (distance_km + idw_min_distance_km)
+            weights = [1.0 / (max(0.0, e[1]) + floor_km) for e in entries]
+            total_w = sum(weights)
+            val = sum(w * e[2] for w, e in zip(weights, entries)) / total_w
+        aggregated[param] = round(val, 4)
+
+    all_hourly = bool(used_hourly_flags) and all(used_hourly_flags)
+    any_hourly = any(used_hourly_flags)
+    sufficient_24h = all_hourly and bool(hourly_counts) and min(hourly_counts) >= 16
+    if any_hourly and all_hourly:
+        method_label = f"{'median' if use_median else 'idw'}_24h"
+    elif any_hourly:
+        method_label = f"{'median' if use_median else 'idw'}_mixed_24h_latest"
+    else:
+        method_label = f"{'median' if use_median else 'idw'}_latest"
+
+    meta = {
+        "warnings": warnings,
+        "used_station_ids": sorted(used_station_ids),
+        "stations_used_count": len(used_station_ids),
+        "readings_used_count": readings_used,
+        "readings_skipped_stale_count": readings_skipped_stale,
+        "aggregation_method": method_label if aggregated else None,
+        "is_provisional": not sufficient_24h,
+    }
+    return PollutantInputs(**aggregated), meta
 
 
 def resolve_environmental_data(
@@ -508,6 +821,8 @@ def resolve_environmental_data(
     *,
     openaq_client: OpenAQClient,
     open_meteo_client: OpenMeteoClient,
+    city_config: CityConfig | None = None,
+    city_pool_cache: TTLCache[str, dict[str, Any]] | None = None,
     now_utc: datetime | None = None,
 ) -> tuple[
     PollutantInputs,
@@ -516,41 +831,135 @@ def resolve_environmental_data(
     ProvenanceRecord,
     list[OpenAQStationSummary],
 ]:
-    """Fetch OpenAQ ground stations with automatic fallback to Open-Meteo AQ, plus Open-Meteo Weather."""
+    """Fetch OpenAQ ground stations (with optional city-level cache) + Open-Meteo fallback & weather."""
     warnings: list[str] = []
     stations: list[OpenAQStationSummary] = []
     openaq_latency_ms: float | None = None
     openaq_failure_reason: str | None = None
+    hours_queried = 0
+    city_pool_cache_hit = False
 
-    if not openaq_client.api_key:
+    agg_method = (
+        city_config.station_pool.aggregation_method if city_config else "idw"
+    )
+    idw_floor_km = (
+        city_config.station_pool.idw_min_distance_km if city_config else 1.0
+    )
+    tz_name = city_config.timezone if city_config else "Asia/Kolkata"
+    dist_from_city_km: float | None = None
+    outside_city_coverage = False
+    if city_config is not None:
+        dist_from_city_km = round(
+            haversine_km(
+                lat,
+                lon,
+                city_config.center.latitude,
+                city_config.center.longitude,
+            ),
+            2,
+        )
+        if dist_from_city_km > city_config.station_pool.coverage_radius_km:
+            outside_city_coverage = True
+
+    if outside_city_coverage and city_config is not None:
+        msg = (
+            f"Coordinates ({lat:.4f}, {lon:.4f}) are {dist_from_city_km:.1f} km from "
+            f"{city_config.display_name} center (coverage radius "
+            f"{city_config.station_pool.coverage_radius_km:.0f} km); skipped "
+            f"{city_config.display_name} OpenAQ station pool and fell back to Open-Meteo."
+        )
+        logger.info(msg)
+        warnings.append(msg)
+        openaq_failure_reason = msg
+    elif not openaq_client.api_key:
         msg = "OPENAQ_API_KEY not configured; skipping OpenAQ and using Open-Meteo fallback."
         logger.warning(msg)
         warnings.append(msg)
         openaq_failure_reason = "OPENAQ_API_KEY unset"
     else:
-        try:
-            stations, openaq_latency_ms, aq_warnings = openaq_client.fetch_nearby_stations(
-                lat, lon, now_utc=now_utc
+        pool_key = (
+            f"{city_config.city_id}:{city_config.station_pool.radius_m}"
+            if city_config is not None
+            else None
+        )
+        cached_pool = (
+            city_pool_cache.get_entry(pool_key)
+            if (city_pool_cache is not None and pool_key is not None)
+            else None
+        )
+        if cached_pool is not None:
+            city_pool_cache_hit = True
+            stations = cached_pool.value["stations"]
+            openaq_latency_ms = 0.0
+            hours_queried = cached_pool.value.get("hours_queried", 0)
+            warnings.extend(cached_pool.value.get("warnings", []))
+        else:
+            pool_lat = city_config.center.latitude if city_config else lat
+            pool_lon = city_config.center.longitude if city_config else lon
+            radius_m = city_config.station_pool.radius_m if city_config else 25000
+            limit = city_config.station_pool.max_stations_discover if city_config else 100
+            max_latest = (
+                city_config.station_pool.max_stations_latest
+                if city_config
+                else openaq_client.max_stations_to_query
             )
-            warnings.extend(aq_warnings)
-        except ExternalAPIError as exc:
-            msg = f"OpenAQ request failed ({exc}); falling back to Open-Meteo."
-            logger.warning(msg)
-            warnings.append(msg)
-            openaq_failure_reason = str(exc)
+            max_hours = (
+                city_config.station_pool.max_stations_hours
+                if city_config
+                else openaq_client.max_stations_hours
+            )
+            fresh_h = (
+                city_config.station_pool.freshness_hours
+                if city_config
+                else openaq_client.fresh_hours
+            )
+            stale_h = (
+                city_config.station_pool.stale_hours
+                if city_config
+                else openaq_client.stale_hours
+            )
+            try:
+                stations, openaq_latency_ms, aq_warnings, hours_queried = (
+                    openaq_client.fetch_nearby_stations(
+                        pool_lat,
+                        pool_lon,
+                        radius_m=radius_m,
+                        limit=limit,
+                        now_utc=now_utc,
+                        max_stations_to_query=max_latest,
+                        max_stations_hours=max_hours,
+                        fresh_hours=fresh_h,
+                        stale_hours=stale_h,
+                    )
+                )
+                warnings.extend(aq_warnings)
+                if city_pool_cache is not None and pool_key is not None and city_config is not None:
+                    city_pool_cache.set(
+                        pool_key,
+                        {
+                            "stations": stations,
+                            "warnings": aq_warnings,
+                            "hours_queried": hours_queried,
+                        },
+                        ttl_seconds=city_config.station_pool.city_cache_ttl_seconds,
+                    )
+            except ExternalAPIError as exc:
+                msg = f"OpenAQ request failed ({exc}); falling back to Open-Meteo."
+                logger.warning(msg)
+                warnings.append(msg)
+                openaq_failure_reason = str(exc)
 
     fresh_stations = sum(1 for s in stations if s.freshness == FreshnessStatus.FRESH)
     stale_stations = sum(1 for s in stations if s.freshness == FreshnessStatus.STALE)
     inactive_stations = sum(1 for s in stations if s.freshness == FreshnessStatus.INACTIVE)
     queried_ids = [s.location_id for s in stations if s.readings]
 
-    # Always query Open-Meteo AQ (for comparison US AQI, UV index, and modeled fallback) + Weather.
     meteo_pollutants: PollutantInputs | None = None
     meteo_extras: dict[str, int | float | None] = {}
     meteo_aq_latency: float | None = None
     try:
         meteo_pollutants, meteo_extras, meteo_aq_latency = open_meteo_client.fetch_air_quality(
-            lat, lon
+            lat, lon, timezone_name=tz_name
         )
     except ExternalAPIError as exc:
         warnings.append(f"Open-Meteo Air Quality failed: {exc}")
@@ -558,19 +967,25 @@ def resolve_environmental_data(
     weather = WeatherObservation()
     meteo_weather_latency: float | None = None
     try:
-        weather, meteo_weather_latency = open_meteo_client.fetch_weather(lat, lon)
+        weather, meteo_weather_latency = open_meteo_client.fetch_weather(
+            lat, lon, timezone_name=tz_name
+        )
     except ExternalAPIError as exc:
         warnings.append(f"Open-Meteo Weather failed: {exc}")
 
     if meteo_extras.get("uv_index") is not None:
         weather.uv_index = float(meteo_extras["uv_index"])  # type: ignore[arg-type]
 
-    # Decide primary pollutant source: OpenAQ ground if >=3 pollutants incl. PM, else fallback.
-    openaq_pollutants, norm_warnings = aggregate_fresh_openaq_pollutants(stations)
-    warnings.extend(norm_warnings)
+    openaq_pollutants, agg_meta = aggregate_fresh_openaq_pollutants(
+        stations,
+        target_lat=lat,
+        target_lon=lon,
+        method=agg_method,
+        idw_min_distance_km=idw_floor_km,
+    )
+    warnings.extend(agg_meta["warnings"])
     openaq_params = [
-        k for k in ("pm25", "pm10", "no2", "so2", "o3", "co")
-        if getattr(openaq_pollutants, k) is not None
+        k for k in CPCB_PARAMETERS if getattr(openaq_pollutants, k) is not None
     ]
     openaq_meets_min = len(openaq_params) >= 3 and (
         "pm25" in openaq_params or "pm10" in openaq_params
@@ -580,18 +995,29 @@ def resolve_environmental_data(
         source = DataSourceType.OPENAQ_GROUND
         pollutants_used = openaq_pollutants
         fallback_reason = None
-        is_provisional = True  # OpenAQ /latest returns instantaneous readings, not >=16h mean.
+        is_provisional = bool(agg_meta["is_provisional"])
+        used_station_ids = agg_meta["used_station_ids"]
+        stations_used_count = agg_meta["stations_used_count"]
+        aggregation_method = agg_meta["aggregation_method"]
     elif meteo_pollutants is not None:
         source = DataSourceType.OPEN_METEO_FALLBACK
         pollutants_used = meteo_pollutants
-        is_provisional = True  # Modeled fallback.
+        is_provisional = True
+        used_station_ids = []
+        stations_used_count = 0
+        aggregation_method = "open_meteo_24h"
         if openaq_failure_reason:
             fallback_reason = openaq_failure_reason
         elif not stations:
             fallback_reason = "No OpenAQ stations found within 25 km."
         elif not openaq_params:
+            eff_fresh_h = (
+                city_config.station_pool.freshness_hours
+                if city_config
+                else openaq_client.fresh_hours
+            )
             fallback_reason = (
-                f"No FRESH (<=6h) OpenAQ pollutant readings "
+                f"No FRESH (<={eff_fresh_h:.0f}h) OpenAQ pollutant readings "
                 f"(stations total={len(stations)}, fresh={fresh_stations}, "
                 f"stale={stale_stations}, inactive={inactive_stations})."
             )
@@ -604,15 +1030,26 @@ def resolve_environmental_data(
         source = DataSourceType.NONE
         pollutants_used = openaq_pollutants
         is_provisional = True
+        used_station_ids = agg_meta["used_station_ids"]
+        stations_used_count = agg_meta["stations_used_count"]
+        aggregation_method = agg_meta["aggregation_method"]
         fallback_reason = openaq_failure_reason or "Both OpenAQ and Open-Meteo AQ unavailable."
 
     provenance = ProvenanceRecord(
         air_quality_source=source,
         fallback_reason=fallback_reason,
+        aggregation_method=aggregation_method,
         openaq_stations_total=len(stations),
         openaq_stations_fresh=fresh_stations,
         openaq_stations_stale=stale_stations,
         openaq_stations_inactive=inactive_stations,
+        stations_used_count=stations_used_count,
+        used_station_ids=used_station_ids,
+        stations_skipped_stale_count=stale_stations,
+        stations_skipped_inactive_count=inactive_stations,
+        readings_used_count=agg_meta["readings_used_count"],
+        readings_skipped_stale_count=agg_meta["readings_skipped_stale_count"],
+        hours_endpoints_queried=hours_queried,
         openaq_queried_station_ids=queried_ids,
         openaq_latency_ms=openaq_latency_ms,
         open_meteo_aq_latency_ms=meteo_aq_latency,
@@ -625,6 +1062,9 @@ def resolve_environmental_data(
             if meteo_extras.get("european_aqi") is not None
             else None
         ),
+        city_pool_cache_hit=city_pool_cache_hit,
+        distance_from_city_center_km=dist_from_city_km,
+        outside_city_coverage=outside_city_coverage,
         warnings=warnings,
     )
     return pollutants_used, is_provisional, weather, provenance, stations
