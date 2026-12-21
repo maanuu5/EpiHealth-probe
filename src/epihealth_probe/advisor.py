@@ -319,6 +319,9 @@ def evaluate_advisory(
         )
         _dedupe_extend(reference_basis, ["EpiHealth Geofence Hazard Protocol"])
 
+    if not cpcb_result.meets_cpcb_min_criteria and cpcb_result.status_note:
+        _dedupe_extend(precautions, [cpcb_result.status_note])
+
     if not effective_rules and not matched_zones and (heat_alert is None or heat_alert.level == HAPAlertLevel.WHITE):
         _dedupe_extend(
             precautions,

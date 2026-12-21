@@ -20,7 +20,7 @@ from epihealth_probe.clients import (
     OpenMeteoClient,
     resolve_environmental_data,
 )
-from epihealth_probe.cpcb_aqi import calculate_cpcb_aqi
+from epihealth_probe.cpcb_aqi import calculate_cpcb_aqi, describe_aqi_assessment
 from epihealth_probe.geofence import GeoZone, check_point, load_geojson_zones
 from epihealth_probe.models import (
     OfficialAlertStatus,
@@ -108,7 +108,15 @@ class AdvisoryService:
             city_pool_cache=self.city_pool_cache,
             now_utc=ref_now,
         )
-        cpcb_result = calculate_cpcb_aqi(pollutants, is_provisional=is_provisional)
+        cpcb_result = calculate_cpcb_aqi(
+            pollutants,
+            is_provisional=is_provisional,
+            averaging_periods=provenance.averaging_periods,
+            assessment_type=describe_aqi_assessment(
+                provenance.air_quality_source,
+                provenance.aggregation_method,
+            ),
+        )
         heat_alert, heat_level_cfg = evaluate_heat_action_plan(weather, city_cfg)
 
         if provenance.outside_city_coverage:

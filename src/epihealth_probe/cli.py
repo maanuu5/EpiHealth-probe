@@ -16,7 +16,7 @@ from epihealth_probe.clients import (
     OpenMeteoClient,
     resolve_environmental_data,
 )
-from epihealth_probe.cpcb_aqi import calculate_cpcb_aqi
+from epihealth_probe.cpcb_aqi import calculate_cpcb_aqi, describe_aqi_assessment
 from epihealth_probe.geofence import GeoZone, check_point, load_geojson_zones
 from epihealth_probe.models import (
     DataSourceType,
@@ -75,7 +75,15 @@ def probe_coordinate(
         open_meteo_client=open_meteo_client,
         now_utc=ref_now,
     )
-    cpcb_result = calculate_cpcb_aqi(pollutants, is_provisional=is_provisional)
+    cpcb_result = calculate_cpcb_aqi(
+        pollutants,
+        is_provisional=is_provisional,
+        averaging_periods=provenance.averaging_periods,
+        assessment_type=describe_aqi_assessment(
+            provenance.air_quality_source,
+            provenance.aggregation_method,
+        ),
+    )
     matched_zones = check_point(coord.latitude, coord.longitude, zones)
     advisory = evaluate_advisory(cpcb_result, weather, matched_zones, rules=rules)
 
@@ -126,7 +134,7 @@ def render_probe_report(reports: list[ProbeLocationReport]) -> str:
         cpcb_str = (
             f"{r.cpcb_aqi.overall_aqi} ({r.cpcb_aqi.category})"
             if r.cpcb_aqi.overall_aqi is not None
-            else "n/a"
+            else "unavailable (insufficient CPCB pollutants)"
         )
         if r.cpcb_aqi.is_provisional and r.cpcb_aqi.overall_aqi is not None:
             cpcb_str += " [provisional]"
