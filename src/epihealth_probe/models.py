@@ -72,6 +72,8 @@ class OpenAQStationSummary(BaseModel):
     readings: list[SensorReading] = Field(default_factory=list)
     hourly_averages: dict[str, float] = Field(default_factory=dict)
     hourly_sample_counts: dict[str, int] = Field(default_factory=dict)
+    hourly_periods: dict[str, str] = Field(default_factory=dict)
+    hourly_latest_utc: dict[str, datetime] = Field(default_factory=dict)
 
 
 class PollutantInputs(BaseModel):
@@ -96,6 +98,7 @@ class CPCBSubIndex(BaseModel):
     unit: str
     sub_index: int
     category: str
+    averaging_period: str | None = None
     exceeds_scale: bool = False
 
 
@@ -107,6 +110,8 @@ class CPCBAQIResult(BaseModel):
     meets_cpcb_min_criteria: bool = False
     is_provisional: bool = False
     exceeds_scale: bool = False
+    assessment_type: str = "Estimated Location AQI"
+    status_note: str | None = None
 
 
 class WeatherObservation(BaseModel):
@@ -170,6 +175,8 @@ class ProvenanceRecord(BaseModel):
     air_quality_source: DataSourceType
     fallback_reason: str | None = None
     aggregation_method: str | None = None
+    averaging_periods: dict[str, str] = Field(default_factory=dict)
+    observation_timestamp_utc: datetime | None = None
     openaq_stations_total: int = 0
     openaq_stations_fresh: int = 0
     openaq_stations_stale: int = 0

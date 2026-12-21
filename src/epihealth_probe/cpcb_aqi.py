@@ -18,7 +18,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from epihealth_probe.models import CPCBAQIResult, CPCBSubIndex, PollutantInputs
+from epihealth_probe.models import (
+    CPCBAQIResult,
+    CPCBSubIndex,
+    DataSourceType,
+    PollutantInputs,
+)
 
 
 @dataclass(frozen=True)
@@ -123,7 +128,12 @@ def category_for_aqi(aqi_value: int) -> str:
     return "Severe"
 
 
-def compute_sub_index(parameter: str, concentration: float) -> CPCBSubIndex:
+def compute_sub_index(
+    parameter: str,
+    concentration: float,
+    *,
+    averaging_period: str | None = None,
+) -> CPCBSubIndex:
     """Compute the CPCB sub-index for a single pollutant concentration."""
     if parameter not in CPCB_BREAKPOINTS:
         raise ValueError(f"Unsupported CPCB parameter: {parameter}")
@@ -150,6 +160,7 @@ def compute_sub_index(parameter: str, concentration: float) -> CPCBSubIndex:
                 unit=unit,
                 sub_index=sub_idx,
                 category=category_for_aqi(sub_idx),
+                averaging_period=averaging_period,
                 exceeds_scale=False,
             )
 
@@ -160,6 +171,7 @@ def compute_sub_index(parameter: str, concentration: float) -> CPCBSubIndex:
         unit=unit,
         sub_index=500,
         category="Severe",
+        averaging_period=averaging_period,
         exceeds_scale=True,
     )
 
@@ -168,13 +180,25 @@ def calculate_cpcb_aqi(
     pollutants: PollutantInputs,
     *,
     is_provisional: bool = False,
+    averaging_periods: dict[str, str] | None = None,
+    assessment_type: str = "Estimated Location AQI",
 ) -> CPCBAQIResult:
-    """Calculate overall India CPCB National AQI and enforce the minimum-data rule."""
+    """Calculate India CPCB National AQI, reporting overall AQI only if minimum criteria are met.
+
+    Per CPCB guidelines, an overall AQI requires >= 3 pollutants including PM2.5 or PM10.
+    When criteria are not met, individual pollutant sub-indices are still returned while
+    overall_aqi, category, and prominent_pollutant remain None.
+    """
+    periods = averaging_periods or {}
     sub_indices: dict[str, CPCBSubIndex] = {}
     for param in CPCB_BREAKPOINTS:
         val = getattr(pollutants, param)
         if val is not None and val >= 0:
-            sub_indices[param] = compute_sub_index(param, float(val))
+            sub_indices[param] = compute_sub_index(
+                param,
+                float(val),
+                averaging_period=periods.get(param),
+            )
 
     if not sub_indices:
         return CPCBAQIResult(
@@ -185,18 +209,53 @@ def calculate_cpcb_aqi(
             meets_cpcb_min_criteria=False,
             is_provisional=is_provisional,
             exceeds_scale=False,
+            assessment_type=assessment_type,
+            status_note="Overall AQI cannot be calculated: no valid pollutant readings available.",
         )
 
     meets_min = len(sub_indices) >= 3 and ("pm25" in sub_indices or "pm10" in sub_indices)
-    prominent = max(sub_indices.values(), key=lambda s: s.sub_index)
     any_exceeds = any(s.exceeds_scale for s in sub_indices.values())
+
+    if not meets_min:
+        return CPCBAQIResult(
+            overall_aqi=None,
+            category=None,
+            prominent_pollutant=None,
+            sub_indices=sub_indices,
+            meets_cpcb_min_criteria=False,
+            is_provisional=is_provisional,
+            exceeds_scale=any_exceeds,
+            assessment_type=assessment_type,
+            status_note=(
+                "Overall AQI cannot be calculated: CPCB requires at least 3 pollutants "
+                "including PM2.5 or PM10 (individual pollutant sub-indices shown)."
+            ),
+        )
+
+    prominent = max(sub_indices.values(), key=lambda s: s.sub_index)
 
     return CPCBAQIResult(
         overall_aqi=prominent.sub_index,
         category=category_for_aqi(prominent.sub_index),
         prominent_pollutant=prominent.parameter,
         sub_indices=sub_indices,
-        meets_cpcb_min_criteria=meets_min,
+        meets_cpcb_min_criteria=True,
         is_provisional=is_provisional,
         exceeds_scale=any_exceeds,
+        assessment_type=assessment_type,
+        status_note=None,
     )
+
+
+def describe_aqi_assessment(
+    source: DataSourceType,
+    aggregation_method: str | None = None,
+) -> str:
+    """Return a plain-language distinction between estimated location AQI and official station AQI."""
+    if source == DataSourceType.OPENAQ_GROUND:
+        if aggregation_method and "median" in aggregation_method:
+            return "Estimated Location AQI (Multi-station Median, OpenAQ)"
+        return "Estimated Location AQI (Multi-station IDW, OpenAQ)"
+    if source == DataSourceType.OPEN_METEO_FALLBACK:
+        return "Estimated Location AQI (Modeled Open-Meteo Fallback)"
+    return "Air Quality Assessment Unavailable"
