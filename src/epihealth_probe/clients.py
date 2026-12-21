@@ -10,6 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
@@ -218,20 +219,22 @@ def _rolling_8h_max(values: list[float | None]) -> float | None:
 def compute_cpcb_metric_from_hourly(
     canonical_param: str,
     hourly_values: list[float],
-) -> float | None:
+) -> tuple[float | None, str | None]:
     """Compute CPCB-aligned 24h mean (PM/NO2/SO2) or 8h rolling max (CO/O3) from hourly series."""
     if not hourly_values:
-        return None
+        return None, None
     series: list[float | None] = [v for v in hourly_values if v >= 0]
     if not series:
-        return None
+        return None, None
     if canonical_param == "co":
-        return _rolling_8h_max(series)
+        return _rolling_8h_max(series), "8h_rolling_max"
     if canonical_param == "o3":
         o3_8h = _rolling_8h_max(series)
         o3_1h_max = max(v for v in series if v is not None)
-        return o3_1h_max if o3_1h_max > 208.0 else o3_8h
-    return _mean_valid(series)
+        if o3_1h_max > 208.0:
+            return o3_1h_max, "1h_max"
+        return o3_8h, "8h_rolling_max"
+    return _mean_valid(series), "24h_mean"
 
 
 class OpenAQClient:
@@ -270,8 +273,8 @@ class OpenAQClient:
         canonical_param: str,
         unit: str,
         datetime_from_iso: str,
-    ) -> tuple[float | None, int, str | None]:
-        """Query /v3/sensors/{id}/hours for 24h averaging; returns (metric, count, warning)."""
+    ) -> tuple[float | None, int, str | None, datetime | None, str | None]:
+        """Query /v3/sensors/{id}/hours, sort chronologically, and compute CPCB 24h/8h metric."""
         resp = _request_with_retry(
             client,
             "GET",
@@ -282,9 +285,12 @@ class OpenAQClient:
             sleep_fn=self._sleep_fn,
         )
         results = resp.json().get("results", [])
-        normalized: list[float] = []
+        parsed_rows: list[tuple[datetime, int, float]] = []
+        latest_dt: datetime | None = None
         warn: str | None = None
-        for row in results:
+        fallback_dt = datetime.min.replace(tzinfo=timezone.utc)
+
+        for idx, row in enumerate(results):
             val = row.get("value")
             if val is None or float(val) < 0:
                 continue
@@ -293,10 +299,21 @@ class OpenAQClient:
             if w:
                 warn = w
                 continue
-            if norm_val is not None:
-                normalized.append(norm_val)
-        metric = compute_cpcb_metric_from_hourly(canonical_param, normalized)
-        return metric, len(normalized), warn
+            if norm_val is None:
+                continue
+
+            period = row.get("period") or {}
+            dt_to = parse_iso_utc((period.get("datetimeTo") or {}).get("utc"))
+            dt_from = parse_iso_utc((period.get("datetimeFrom") or {}).get("utc"))
+            row_dt = dt_to or dt_from
+            if row_dt is not None and (latest_dt is None or row_dt > latest_dt):
+                latest_dt = row_dt
+            parsed_rows.append((row_dt or fallback_dt, idx, norm_val))
+
+        parsed_rows.sort(key=lambda item: (item[0], item[1]))
+        normalized = [item[2] for item in parsed_rows]
+        metric, period_label = compute_cpcb_metric_from_hourly(canonical_param, normalized)
+        return metric, len(normalized), period_label, latest_dt, warn
 
     def fetch_nearby_stations(
         self,
@@ -488,7 +505,7 @@ class OpenAQClient:
                                 break
                             try:
                                 hours_queried += 1
-                                metric, count, warn = self._fetch_sensor_hours(
+                                metric, count, period_label, latest_dt, warn = self._fetch_sensor_hours(
                                     client, sid, canon, unit, datetime_from_iso
                                 )
                                 if warn:
@@ -496,6 +513,10 @@ class OpenAQClient:
                                 if metric is not None and count > 0:
                                     st.hourly_averages[canon] = round(metric, 4)
                                     st.hourly_sample_counts[canon] = count
+                                    if period_label:
+                                        st.hourly_periods[canon] = period_label
+                                    if latest_dt is not None:
+                                        st.hourly_latest_utc[canon] = latest_dt
                             except RateLimitError as exc:
                                 rate_limited = True
                                 warnings.append(
@@ -522,12 +543,16 @@ class OpenAQClient:
                                 st, sid, canon = fut_map[fut]
                                 hours_queried += 1
                                 try:
-                                    metric, count, warn = fut.result()
+                                    metric, count, period_label, latest_dt, warn = fut.result()
                                     if warn:
                                         warnings.append(f"Station {st.location_id}: {warn}")
                                     if metric is not None and count > 0:
                                         st.hourly_averages[canon] = round(metric, 4)
                                         st.hourly_sample_counts[canon] = count
+                                        if period_label:
+                                            st.hourly_periods[canon] = period_label
+                                        if latest_dt is not None:
+                                            st.hourly_latest_utc[canon] = latest_dt
                                 except RateLimitError as exc:
                                     if not rate_limited:
                                         rate_limited = True
@@ -631,10 +656,42 @@ class OpenMeteoClient:
                 o3=round(o3, 2) if o3 is not None else None,
                 co=round(co_mg, 4) if co_mg is not None else None,
             )
-            extras: dict[str, int | float | None] = {
+            periods: dict[str, str] = {}
+            if pollutants.pm25 is not None:
+                periods["pm25"] = "24h_mean"
+            if pollutants.pm10 is not None:
+                periods["pm10"] = "24h_mean"
+            if pollutants.no2 is not None:
+                periods["no2"] = "24h_mean"
+            if pollutants.so2 is not None:
+                periods["so2"] = "24h_mean"
+            if pollutants.co is not None:
+                periods["co"] = "8h_rolling_max"
+            if pollutants.o3 is not None:
+                periods["o3"] = (
+                    "1h_max" if (o3_1h_max is not None and o3_1h_max > 208.0) else "8h_rolling_max"
+                )
+
+            obs_ts_utc: datetime | None = None
+            if current_time:
+                try:
+                    parsed_local = datetime.fromisoformat(str(current_time))
+                    if parsed_local.tzinfo is None:
+                        try:
+                            tz = ZoneInfo(timezone_name)
+                        except ZoneInfoNotFoundError:
+                            tz = timezone.utc
+                        parsed_local = parsed_local.replace(tzinfo=tz)
+                    obs_ts_utc = parsed_local.astimezone(timezone.utc)
+                except ValueError:
+                    obs_ts_utc = None
+
+            extras: dict[str, Any] = {
                 "uv_index": current.get("uv_index"),
                 "us_aqi": current.get("us_aqi"),
                 "european_aqi": current.get("european_aqi"),
+                "averaging_periods": periods,
+                "observation_timestamp_utc": obs_ts_utc,
             }
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             return pollutants, extras, latency_ms
@@ -706,14 +763,15 @@ def aggregate_fresh_openaq_pollutants(
 ) -> tuple[PollutantInputs, dict[str, Any]]:
     """Aggregate fresh OpenAQ pollutants across multiple stations via damped IDW or median.
 
-    Prefers 24h hourly averages (`station.hourly_averages`) when available and falls back
-    to normalized fresh (`<= 6h`) `/latest` readings per station-parameter pair.
+    Prefers hourly averages (`station.hourly_averages`: 24h mean for PM/NO2/SO2, 8h rolling
+    max for CO/O3) when available and falls back to normalized fresh (`<= 6h`) `/latest`
+    readings per station-parameter pair.
     """
     warnings: list[str] = []
-    # param -> list of (station_id, distance_km, value, used_hours, sample_count)
-    samples: dict[str, list[tuple[int, float, float, bool, int]]] = {
-        p: [] for p in CPCB_PARAMETERS
-    }
+    # param -> list of (station_id, distance_km, value, used_hours, sample_count, period_label, obs_dt)
+    samples: dict[
+        str, list[tuple[int, float, float, bool, int, str, datetime | None]]
+    ] = {p: [] for p in CPCB_PARAMETERS}
     readings_used = 0
     readings_skipped_stale = 0
 
@@ -725,7 +783,7 @@ def aggregate_fresh_openaq_pollutants(
         else:
             dist_km = 1.0
 
-        fresh_latest_by_param: dict[str, float] = {}
+        fresh_latest_by_param: dict[str, tuple[float, datetime | None]] = {}
         for reading in station.readings:
             canonical = _PARAM_ALIASES.get(reading.parameter.lower().strip())
             if reading.freshness != FreshnessStatus.FRESH:
@@ -741,10 +799,17 @@ def aggregate_fresh_openaq_pollutants(
                 warnings.append(f"Station {station.location_id}: {warn}")
                 continue
             if norm_val is not None:
-                fresh_latest_by_param[canonical] = norm_val
+                fresh_latest_by_param[canonical] = (norm_val, reading.timestamp_utc)
 
         for param in CPCB_PARAMETERS:
             if param in station.hourly_averages:
+                default_period = "8h_rolling_max" if param in {"co", "o3"} else "24h_mean"
+                period_lbl = station.hourly_periods.get(param, default_period)
+                obs_dt = station.hourly_latest_utc.get(param) or (
+                    fresh_latest_by_param[param][1]
+                    if param in fresh_latest_by_param
+                    else station.datetime_last_utc
+                )
                 samples[param].append(
                     (
                         station.location_id,
@@ -752,25 +817,32 @@ def aggregate_fresh_openaq_pollutants(
                         station.hourly_averages[param],
                         True,
                         station.hourly_sample_counts.get(param, 0),
+                        period_lbl,
+                        obs_dt,
                     )
                 )
                 readings_used += 1
             elif param in fresh_latest_by_param:
+                val_latest, obs_dt = fresh_latest_by_param[param]
                 samples[param].append(
                     (
                         station.location_id,
                         dist_km,
-                        fresh_latest_by_param[param],
+                        val_latest,
                         False,
                         1,
+                        "latest_instantaneous",
+                        obs_dt or station.datetime_last_utc,
                     )
                 )
                 readings_used += 1
 
     aggregated: dict[str, float] = {}
+    averaging_periods: dict[str, str] = {}
     used_station_ids: set[int] = set()
     used_hourly_flags: list[bool] = []
-    hourly_counts: list[int] = []
+    hourly_sufficient_flags: list[bool] = []
+    obs_timestamps: list[datetime] = []
 
     use_median = method.strip().lower() == "median"
     floor_km = max(0.1, idw_min_distance_km)
@@ -778,11 +850,21 @@ def aggregate_fresh_openaq_pollutants(
     for param, entries in samples.items():
         if not entries:
             continue
-        for sid, _, _, is_hourly, h_count in entries:
+        min_req_hours = 6 if param in {"co", "o3"} else 16
+        param_periods: set[str] = set()
+        for sid, _, _, is_hourly, h_count, period_lbl, obs_dt in entries:
             used_station_ids.add(sid)
             used_hourly_flags.append(is_hourly)
+            param_periods.add(period_lbl)
             if is_hourly:
-                hourly_counts.append(h_count)
+                hourly_sufficient_flags.append(h_count >= min_req_hours)
+            if obs_dt is not None:
+                obs_timestamps.append(obs_dt)
+
+        if len(param_periods) == 1:
+            averaging_periods[param] = next(iter(param_periods))
+        else:
+            averaging_periods[param] = "mixed_hourly_latest"
 
         if use_median:
             val = statistics.median(e[2] for e in entries)
@@ -795,7 +877,9 @@ def aggregate_fresh_openaq_pollutants(
 
     all_hourly = bool(used_hourly_flags) and all(used_hourly_flags)
     any_hourly = any(used_hourly_flags)
-    sufficient_24h = all_hourly and bool(hourly_counts) and min(hourly_counts) >= 16
+    sufficient_hourly = (
+        all_hourly and bool(hourly_sufficient_flags) and all(hourly_sufficient_flags)
+    )
     if any_hourly and all_hourly:
         method_label = f"{'median' if use_median else 'idw'}_24h"
     elif any_hourly:
@@ -803,6 +887,7 @@ def aggregate_fresh_openaq_pollutants(
     else:
         method_label = f"{'median' if use_median else 'idw'}_latest"
 
+    latest_obs = max(obs_timestamps) if obs_timestamps else None
     meta = {
         "warnings": warnings,
         "used_station_ids": sorted(used_station_ids),
@@ -810,7 +895,9 @@ def aggregate_fresh_openaq_pollutants(
         "readings_used_count": readings_used,
         "readings_skipped_stale_count": readings_skipped_stale,
         "aggregation_method": method_label if aggregated else None,
-        "is_provisional": not sufficient_24h,
+        "averaging_periods": averaging_periods,
+        "observation_timestamp_utc": latest_obs,
+        "is_provisional": not sufficient_hourly,
     }
     return PollutantInputs(**aggregated), meta
 
@@ -999,13 +1086,17 @@ def resolve_environmental_data(
         used_station_ids = agg_meta["used_station_ids"]
         stations_used_count = agg_meta["stations_used_count"]
         aggregation_method = agg_meta["aggregation_method"]
+        averaging_periods = agg_meta["averaging_periods"]
+        obs_timestamp_utc = agg_meta["observation_timestamp_utc"]
     elif meteo_pollutants is not None:
         source = DataSourceType.OPEN_METEO_FALLBACK
         pollutants_used = meteo_pollutants
         is_provisional = True
         used_station_ids = []
         stations_used_count = 0
-        aggregation_method = "open_meteo_24h"
+        aggregation_method = "open_meteo_24h_8h"
+        averaging_periods = dict(meteo_extras.get("averaging_periods") or {})
+        obs_timestamp_utc = meteo_extras.get("observation_timestamp_utc")
         if openaq_failure_reason:
             fallback_reason = openaq_failure_reason
         elif not stations:
@@ -1033,12 +1124,16 @@ def resolve_environmental_data(
         used_station_ids = agg_meta["used_station_ids"]
         stations_used_count = agg_meta["stations_used_count"]
         aggregation_method = agg_meta["aggregation_method"]
+        averaging_periods = agg_meta["averaging_periods"]
+        obs_timestamp_utc = agg_meta["observation_timestamp_utc"]
         fallback_reason = openaq_failure_reason or "Both OpenAQ and Open-Meteo AQ unavailable."
 
     provenance = ProvenanceRecord(
         air_quality_source=source,
         fallback_reason=fallback_reason,
         aggregation_method=aggregation_method,
+        averaging_periods=averaging_periods,
+        observation_timestamp_utc=obs_timestamp_utc,
         openaq_stations_total=len(stations),
         openaq_stations_fresh=fresh_stations,
         openaq_stations_stale=stale_stations,
