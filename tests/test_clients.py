@@ -575,3 +575,97 @@ def test_outside_city_coverage_radius_never_reuses_city_pool_cache():
     assert prov_out.air_quality_source == DataSourceType.OPEN_METEO_FALLBACK
     assert is_prov_out is True
     assert poll_out.pm25 == pytest.approx(70.0)  # Open-Meteo local AQ, NOT Ahmedabad's 99.0!
+
+
+def test_pollutant_specific_24h_vs_8h_averaging_and_chronological_sort():
+    """Verify PM/NO2/SO2 use 24h mean while CO/O3 use 8h rolling max over sorted hours."""
+    fresh_ts = (NOW - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+
+    # Build 24 chronological hours for CO: first 16 hours low (500 ug/m3), last 8 hours high (2500 ug/m3).
+    # Then reverse the list to verify OpenAQClient sorts chronologically before 8h rolling max.
+    co_rows_chronological = []
+    pm25_rows = []
+    no2_rows = []
+    for i in range(24):
+        t_from = (NOW - timedelta(hours=24 - i)).isoformat().replace("+00:00", "Z")
+        t_to = (NOW - timedelta(hours=23 - i)).isoformat().replace("+00:00", "Z")
+        period = {"datetimeFrom": {"utc": t_from}, "datetimeTo": {"utc": t_to}}
+        co_val = 500.0 if i < 16 else 2500.0
+        co_rows_chronological.append(
+            {"value": co_val, "parameter": {"units": "ug/m3"}, "period": period}
+        )
+        pm25_rows.append(
+            {"value": 60.0, "parameter": {"units": "ug/m3"}, "period": period}
+        )
+        no2_rows.append(
+            {"value": 40.0, "parameter": {"units": "ug/m3"}, "period": period}
+        )
+
+    co_rows_reversed = list(reversed(co_rows_chronological))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.startswith("https://api.openaq.org/v3/locations?"):
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": 901,
+                            "name": "Chrono Station",
+                            "provider": {"name": "CPCB"},
+                            "coordinates": {"latitude": 23.03, "longitude": 72.55},
+                            "distance": 300.0,
+                            "datetimeLast": {"utc": fresh_ts},
+                            "sensors": [
+                                {"id": 911, "parameter": {"name": "pm25", "units": "ug/m3"}},
+                                {"id": 912, "parameter": {"name": "no2", "units": "ug/m3"}},
+                                {"id": 913, "parameter": {"name": "co", "units": "ug/m3"}},
+                            ],
+                        }
+                    ]
+                },
+            )
+        if "/v3/locations/901/latest" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {"sensorsId": 911, "value": 40.0, "datetime": {"utc": fresh_ts}},
+                        {"sensorsId": 912, "value": 20.0, "datetime": {"utc": fresh_ts}},
+                        {"sensorsId": 913, "value": 1000.0, "datetime": {"utc": fresh_ts}},
+                    ]
+                },
+            )
+        if "/v3/sensors/911/hours" in url:
+            return httpx.Response(200, json={"results": pm25_rows})
+        if "/v3/sensors/912/hours" in url:
+            return httpx.Response(200, json={"results": no2_rows})
+        if "/v3/sensors/913/hours" in url:
+            return httpx.Response(200, json={"results": co_rows_reversed})
+        if "air-quality-api.open-meteo.com" in url:
+            return httpx.Response(200, json=_open_meteo_aq_payload())
+        if "api.open-meteo.com" in url:
+            return httpx.Response(200, json=_open_meteo_weather_payload())
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    with _make_mock_client(handler) as http_client:
+        oaq = OpenAQClient(
+            api_key="test-key", http_client=http_client, sleep_fn=lambda _: None, enable_hours=True
+        )
+        om = OpenMeteoClient(http_client=http_client)
+        pollutants, is_prov, _, prov, _ = resolve_environmental_data(
+            23.0369, 72.5542, openaq_client=oaq, open_meteo_client=om, now_utc=NOW
+        )
+
+    assert is_prov is False
+    assert pollutants.pm25 == pytest.approx(60.0)
+    assert pollutants.no2 == pytest.approx(40.0)
+    # Peak 8h window is 2500 ug/m3 = 2.5 mg/m3 (whereas 24h mean would be 1.167 mg/m3)
+    assert pollutants.co == pytest.approx(2.5)
+    assert prov.averaging_periods == {
+        "pm25": "24h_mean",
+        "no2": "24h_mean",
+        "co": "8h_rolling_max",
+    }
+    assert prov.observation_timestamp_utc is not None

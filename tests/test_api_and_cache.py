@@ -231,6 +231,8 @@ def test_fastapi_endpoints_and_advisory_caching():
         assert r1.status_code == 200
         body1 = r1.json()
         assert body1["provenance"]["cache_hit"] is False
+        assert body1["provenance"]["observation_timestamp_utc"] is not None
+        assert "Estimated Location AQI" in body1["cpcb_aqi"]["assessment_type"]
         assert body1["heat_alert"]["level"] == "YELLOW"
         assert body1["advisory"]["zone_safety_status"] == "UNHEALTHY"
 

@@ -224,3 +224,20 @@ def test_hap_and_official_alert_integration():
     # HEAT_HIGH_RISK_HEATWAVE and HAP_RED share heat_electrolytes topic -> deduplicated to 1 line
     ors_lines = [d for d in res.dietary_hydration_guidance if "ors" in d.lower()]
     assert len(ors_lines) == 1
+
+
+def test_insufficient_cpcb_pollutants_reports_sub_indices_notice():
+    from epihealth_probe.cpcb_aqi import calculate_cpcb_aqi
+    from epihealth_probe.models import PollutantInputs
+
+    partial_cpcb = calculate_cpcb_aqi(PollutantInputs(pm25=65.0, pm10=120.0))
+    assert partial_cpcb.overall_aqi is None
+    assert len(partial_cpcb.sub_indices) == 2
+
+    res = evaluate_advisory(
+        partial_cpcb,
+        WeatherObservation(temperature_c=26.0, apparent_temperature_c=26.0),
+        [],
+        rules=load_rules(),
+    )
+    assert any("cannot be calculated" in p.lower() for p in res.precautions)

@@ -65,15 +65,25 @@ def test_minimum_data_criterion_three_pollutants_including_pm():
     assert res_valid.prominent_pollutant == "pm25"
     assert res_valid.overall_aqi == res_valid.sub_indices["pm25"].sub_index
 
-    # Invalid: 3 gases, no pm25/pm10
+    # Invalid: 3 gases, no pm25/pm10 -> individual sub-indices returned, overall AQI withheld
     res_no_pm = calculate_cpcb_aqi(
         PollutantInputs(no2=45.0, so2=20.0, o3=60.0)
     )
     assert res_no_pm.meets_cpcb_min_criteria is False
+    assert res_no_pm.overall_aqi is None
+    assert res_no_pm.category is None
+    assert res_no_pm.prominent_pollutant is None
+    assert set(res_no_pm.sub_indices.keys()) == {"no2", "so2", "o3"}
+    assert "cannot be calculated" in (res_no_pm.status_note or "").lower()
 
-    # Invalid: only 2 pollutants even with both PMs
+    # Invalid: only 2 pollutants even with both PMs -> overall AQI withheld
     res_two_only = calculate_cpcb_aqi(PollutantInputs(pm25=65.0, pm10=120.0))
     assert res_two_only.meets_cpcb_min_criteria is False
+    assert res_two_only.overall_aqi is None
+    assert res_two_only.category is None
+    assert set(res_two_only.sub_indices.keys()) == {"pm25", "pm10"}
+    assert res_two_only.sub_indices["pm25"].sub_index == 118
+    assert res_two_only.sub_indices["pm10"].sub_index == 114
 
 
 def test_negative_concentration_raises():
