@@ -248,11 +248,12 @@
 
       <div class="grid-2">
         <section>
-          <h2>Air Quality (India CPCB)</h2>
+          <h2>Air Quality (CPCB Scale)</h2>
           <div class="aqi-line">
             <span class="aqi-score" id="aqi-value"></span>
             <span class="muted" id="aqi-meta"></span>
           </div>
+          <div class="meta-line muted" id="aqi-source-meta" style="font-size:12px; margin-bottom:8px;"></div>
           <table class="kv" id="pollutant-table"></table>
         </section>
 
@@ -389,18 +390,38 @@
       }
 
       const aqi = data.cpcb_aqi;
-      document.getElementById("aqi-value").textContent = aqi.overall_aqi ?? "N/A";
-      const prom = aqi.prominent_pollutant ? aqi.prominent_pollutant.toUpperCase() : "n/a";
-      const basis = aqi.is_provisional ? "Provisional" : "24h Ground";
-      document.getElementById("aqi-meta").textContent =
-        `${aqi.category || "Unavailable"}, Prominent: ${prom} (${basis})`;
+      const basis = aqi.is_provisional ? "Provisional" : "Valid 24h/8h Ground";
+      if (aqi.overall_aqi != null) {
+        document.getElementById("aqi-value").textContent = aqi.overall_aqi;
+        const prom = aqi.prominent_pollutant ? aqi.prominent_pollutant.toUpperCase() : "n/a";
+        document.getElementById("aqi-meta").textContent =
+          `${aqi.category}, Prominent: ${prom} (${basis})`;
+      } else {
+        document.getElementById("aqi-value").textContent = "Unavailable";
+        document.getElementById("aqi-meta").textContent =
+          aqi.status_note || "Minimum CPCB pollutant criteria not met.";
+      }
 
+      const obsIso = prov.observation_timestamp_utc || data.timestamp_utc;
+      const obsShort = obsIso ? String(obsIso).replace("T", " ").slice(0, 16) + " UTC" : "n/a";
+      document.getElementById("aqi-source-meta").textContent =
+        `${aqi.assessment_type || "Estimated Location AQI"} (not an official CPCB station bulletin) · Observed: ${obsShort} · ${basis}`;
+
+      const periodMap = {
+        "24h_mean": "24h",
+        "8h_rolling_max": "8h",
+        "1h_max": "1h",
+        "latest_instantaneous": "Latest",
+        "mixed_hourly_latest": "Mixed",
+      };
       const pollTable = document.getElementById("pollutant-table");
       pollTable.innerHTML = "";
       for (const [param, sub] of Object.entries(aqi.sub_indices || {})) {
+        const win = periodMap[sub.averaging_period] || "";
+        const lbl = win ? `${param.toUpperCase()} (${win})` : param.toUpperCase();
         addKvRow(
           pollTable,
-          param.toUpperCase(),
+          lbl,
           `${formatConc(sub.concentration, sub.unit)} (Sub-index ${sub.sub_index})`
         );
       }
