@@ -2,7 +2,7 @@
 
 This is a Python and FastAPI backend proof-of-concept for **Ahmedabad**, built for **EpiHealth**. It is designed to sit behind a future Android app and includes a simple browser page (`GET /`) so you can test GPS coordinates and presets live. Putting the API calls and caching on the backend keeps the phone app fast, avoids OpenAQ rate limits, and filters out stale station readings before computing health advice.
 
-[Why a Backend](#why-a-backend) · [Demo](#demo) · [How Decisions Work](#how-decisions-work) · [Architecture & Data Sources](#architecture--data-sources) · [Limitations](#limitations) · [How to Run](#how-to-run) · [Sample Output](#sample-output)
+[Why a Backend](#why-a-backend) · [Demo](#demo) · [How Decisions Work](#how-decisions-work) · [Architecture & Data Sources](#architecture--data-sources) · [Limitations](#limitations) · [How to Run](#how-to-run) · [Sample Output](#sample-output) · [Refinements](#refinements)
 
 ---
 
@@ -112,7 +112,7 @@ Start the FastAPI server and open `http://127.0.0.1:8000/`:
 uvicorn epihealth_probe.api:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Query `/advisory` directly, run all **32** unit tests, or run the Stage 1 multi-city probe CLI:
+Query `/advisory` directly, run all **34** unit tests, or run the Stage 1 multi-city probe CLI:
 ```bash
 curl "http://127.0.0.1:8000/advisory?lat=23.0369&lon=72.5542&city=ahmedabad"
 pytest -v
@@ -192,3 +192,23 @@ Trimmed JSON response for Navrangpura (`23.0369, 72.5542`):
   }
 }
 ```
+
+
+---
+
+## Refinements
+
+### 1. Minimum CPCB Data Requirement (at least 3 pollutants)
+An overall AQI is now reported only when at least 3 pollutants are available and include PM2.5 or PM10. When fewer pollutants are available, the overall AQI is withheld and marked as unavailable with a short explanation, while the individual pollutant sub-indices are still shown.
+
+![Partial pollutant view showing Overall AQI Unavailable with individual PM2.5 and PM10 sub-indices still listed](docs/demo_insufficient_cpcb.png)
+
+### 2. Pollutant-Specific Averaging (24 hours vs. 8 hours)
+Hourly readings are sorted in time order before calculating **24-hour averages** for PM2.5, PM10, NO2, and SO2, and **8-hour rolling averages** for CO and O3 (using the 1-hour maximum if O3 exceeds 208 µg/m³). Minimum-hour checks follow each pollutant's window (at least 16 hours for 24-hour pollutants and at least 6 hours for 8-hour pollutants), and each row now displays whether its reading is 24h or 8h.
+
+![View showing 24h averaging for PM2.5, PM10, NO2, and SO2 alongside 8h rolling averages for O3 and CO](docs/demo_averaging_24h_8h.png)
+
+### 3. Estimated Location AQI vs. Official Station AQI
+Because the backend blends readings from multiple nearby stations (or falls back to Open-Meteo), the main Air Quality card now clearly states that the number is an **Estimated Location AQI** (either from multi-station OpenAQ averaging or modeled Open-Meteo fallback, not an official CPCB station bulletin), and shows the data source, observation timestamp, and provisional status right on the card.
+
+![Navrangpura view highlighting Estimated Location AQI label, OpenAQ source, observation timestamp, and provisional status](docs/demo_estimated_aqi.png)
