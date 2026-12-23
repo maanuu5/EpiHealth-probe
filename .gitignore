@@ -8,3 +8,14 @@ venv/
 dist/
 build/
 .pytest_cache/
+
+# Android Gradle & IDE outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+
+# Runtime barrier storage
+data/barriers_anon.jsonl

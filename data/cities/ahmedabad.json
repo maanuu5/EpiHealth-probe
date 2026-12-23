@@ -9,6 +9,7 @@
     "longitude": 72.5714
   },
   "aqi_framework": "CPCB",
+  "threshold_profile": "cpcb",
   "geofence_file": "data/ahmedabad_sample_zones.geojson",
   "station_pool": {
     "radius_m": 25000,
@@ -76,6 +77,12 @@
         ]
       }
     ]
+  },
+  "hourly_heat_bands": {
+    "low_max_c": 33.9,
+    "moderate_max_c": 39.9,
+    "high_max_c": 42.9,
+    "extreme_min_c": 43.0
   },
   "official_alerts": {
     "sachet_feed_url": "https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml",

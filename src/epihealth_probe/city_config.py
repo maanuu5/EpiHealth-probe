@@ -43,6 +43,13 @@ class HeatAlertLevelConfig(BaseModel):
     dietary_hydration_guidance: list[str] = Field(default_factory=list)
 
 
+class HourlyHeatBandsConfig(BaseModel):
+    low_max_c: float = 33.9
+    moderate_max_c: float = 39.9
+    high_max_c: float = 42.9
+    extreme_min_c: float = 43.0
+
+
 class HeatActionPlanConfig(BaseModel):
     plan_name: str
     metric: str = "daily_max_temperature_c"
@@ -73,10 +80,12 @@ class CityConfig(BaseModel):
     timezone: str = "Asia/Kolkata"
     center: CoordinateCenter
     aqi_framework: str = "CPCB"
+    threshold_profile: Literal["cpcb", "who"] = "cpcb"
     geofence_file: str
     rules_file: str = "data/rules.json"
     station_pool: StationPoolConfig = Field(default_factory=StationPoolConfig)
     heat_action_plan: HeatActionPlanConfig
+    hourly_heat_bands: HourlyHeatBandsConfig = Field(default_factory=HourlyHeatBandsConfig)
     official_alerts: OfficialAlertsConfig = Field(default_factory=OfficialAlertsConfig)
     presets: list[CityPreset] = Field(default_factory=list)
 
