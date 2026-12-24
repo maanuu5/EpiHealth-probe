@@ -112,6 +112,7 @@ class AdvisoryService:
             pollutants,
             is_provisional=is_provisional,
             averaging_periods=provenance.averaging_periods,
+            pollutant_sources=provenance.pollutant_sources,
             assessment_type=describe_aqi_assessment(
                 provenance.air_quality_source,
                 provenance.aggregation_method,
