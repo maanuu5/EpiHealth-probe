@@ -16,7 +16,7 @@ import httpx
 
 from epihealth_probe.cache import TTLCache
 from epihealth_probe.city_config import CityConfig
-from epihealth_probe.cpcb_aqi import co_ug_m3_to_mg_m3
+from epihealth_probe.cpcb_aqi import calculate_cpcb_aqi, co_ug_m3_to_mg_m3
 from epihealth_probe.models import (
     DataSourceType,
     FreshnessStatus,
@@ -1063,6 +1063,14 @@ def resolve_environmental_data(
     if meteo_extras.get("uv_index") is not None:
         weather.uv_index = float(meteo_extras["uv_index"])  # type: ignore[arg-type]
 
+    meteo_periods: dict[str, str] = dict(meteo_extras.get("averaging_periods") or {})
+    open_meteo_cpcb_aqi: int | None = None
+    if meteo_pollutants is not None:
+        open_meteo_cpcb_aqi = calculate_cpcb_aqi(
+            meteo_pollutants,
+            averaging_periods=meteo_periods,
+        ).overall_aqi
+
     openaq_pollutants, agg_meta = aggregate_fresh_openaq_pollutants(
         stations,
         target_lat=lat,
@@ -1078,9 +1086,11 @@ def resolve_environmental_data(
         "pm25" in openaq_params or "pm10" in openaq_params
     )
 
+    pollutant_sources: dict[str, str] = {}
     if openaq_meets_min:
         source = DataSourceType.OPENAQ_GROUND
         pollutants_used = openaq_pollutants
+        pollutant_sources = {k: "OPENAQ_GROUND" for k in openaq_params}
         fallback_reason = None
         is_provisional = bool(agg_meta["is_provisional"])
         used_station_ids = agg_meta["used_station_ids"]
@@ -1088,20 +1098,71 @@ def resolve_environmental_data(
         aggregation_method = agg_meta["aggregation_method"]
         averaging_periods = agg_meta["averaging_periods"]
         obs_timestamp_utc = agg_meta["observation_timestamp_utc"]
+    elif openaq_params and meteo_pollutants is not None:
+        # Hybrid path: retain fresh OpenAQ ground readings and fill only missing CPCB
+        # pollutants from Open-Meteo instead of discarding local measurements.
+        merged_values: dict[str, float] = {}
+        averaging_periods = {}
+        ground_periods: dict[str, str] = dict(agg_meta["averaging_periods"] or {})
+        supplemented_params: list[str] = []
+        for param in CPCB_PARAMETERS:
+            ground_val = getattr(openaq_pollutants, param)
+            if ground_val is not None:
+                merged_values[param] = ground_val
+                pollutant_sources[param] = "OPENAQ_GROUND"
+                if param in ground_periods:
+                    averaging_periods[param] = ground_periods[param]
+            else:
+                modeled_val = getattr(meteo_pollutants, param)
+                if modeled_val is not None:
+                    merged_values[param] = modeled_val
+                    pollutant_sources[param] = "OPEN_METEO_MODELED"
+                    supplemented_params.append(param)
+                    if param in meteo_periods:
+                        averaging_periods[param] = meteo_periods[param]
+
+        pollutants_used = PollutantInputs(**merged_values)
+        is_provisional = True
+        used_station_ids = agg_meta["used_station_ids"]
+        stations_used_count = agg_meta["stations_used_count"]
+        obs_timestamp_utc = (
+            agg_meta["observation_timestamp_utc"]
+            or meteo_extras.get("observation_timestamp_utc")
+        )
+        base_method = agg_meta["aggregation_method"] or agg_method
+        if supplemented_params:
+            source = DataSourceType.HYBRID_OPENAQ_OPEN_METEO
+            aggregation_method = f"hybrid_{base_method}_plus_open_meteo"
+            fallback_reason = (
+                f"Incomplete OpenAQ ground set ({openaq_params}); retained ground "
+                f"readings and supplemented {supplemented_params} from Open-Meteo AQ."
+            )
+        else:
+            source = DataSourceType.OPENAQ_GROUND
+            aggregation_method = base_method
+            fallback_reason = (
+                f"Incomplete OpenAQ ground set ({openaq_params}); no additional "
+                "pollutants available from Open-Meteo AQ."
+            )
     elif meteo_pollutants is not None:
         source = DataSourceType.OPEN_METEO_FALLBACK
         pollutants_used = meteo_pollutants
+        pollutant_sources = {
+            k: "OPEN_METEO_MODELED"
+            for k in CPCB_PARAMETERS
+            if getattr(meteo_pollutants, k) is not None
+        }
         is_provisional = True
         used_station_ids = []
         stations_used_count = 0
         aggregation_method = "open_meteo_24h_8h"
-        averaging_periods = dict(meteo_extras.get("averaging_periods") or {})
+        averaging_periods = meteo_periods
         obs_timestamp_utc = meteo_extras.get("observation_timestamp_utc")
         if openaq_failure_reason:
             fallback_reason = openaq_failure_reason
         elif not stations:
             fallback_reason = "No OpenAQ stations found within 25 km."
-        elif not openaq_params:
+        else:
             eff_fresh_h = (
                 city_config.station_pool.freshness_hours
                 if city_config
@@ -1112,14 +1173,10 @@ def resolve_environmental_data(
                 f"(stations total={len(stations)}, fresh={fresh_stations}, "
                 f"stale={stale_stations}, inactive={inactive_stations})."
             )
-        else:
-            fallback_reason = (
-                f"Fresh OpenAQ readings failed CPCB minimum criterion "
-                f"(only found {openaq_params}); fell back to Open-Meteo AQ."
-            )
     else:
-        source = DataSourceType.NONE
+        source = DataSourceType.OPENAQ_GROUND if openaq_params else DataSourceType.NONE
         pollutants_used = openaq_pollutants
+        pollutant_sources = {k: "OPENAQ_GROUND" for k in openaq_params}
         is_provisional = True
         used_station_ids = agg_meta["used_station_ids"]
         stations_used_count = agg_meta["stations_used_count"]
@@ -1133,6 +1190,7 @@ def resolve_environmental_data(
         fallback_reason=fallback_reason,
         aggregation_method=aggregation_method,
         averaging_periods=averaging_periods,
+        pollutant_sources=pollutant_sources,
         observation_timestamp_utc=obs_timestamp_utc,
         openaq_stations_total=len(stations),
         openaq_stations_fresh=fresh_stations,
@@ -1149,6 +1207,7 @@ def resolve_environmental_data(
         openaq_latency_ms=openaq_latency_ms,
         open_meteo_aq_latency_ms=meteo_aq_latency,
         open_meteo_weather_latency_ms=meteo_weather_latency,
+        open_meteo_cpcb_aqi=open_meteo_cpcb_aqi,
         open_meteo_us_aqi=(
             int(meteo_extras["us_aqi"]) if meteo_extras.get("us_aqi") is not None else None
         ),

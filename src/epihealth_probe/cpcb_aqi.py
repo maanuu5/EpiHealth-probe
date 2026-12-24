@@ -133,6 +133,7 @@ def compute_sub_index(
     concentration: float,
     *,
     averaging_period: str | None = None,
+    source: str | None = None,
 ) -> CPCBSubIndex:
     """Compute the CPCB sub-index for a single pollutant concentration."""
     if parameter not in CPCB_BREAKPOINTS:
@@ -161,6 +162,7 @@ def compute_sub_index(
                 sub_index=sub_idx,
                 category=category_for_aqi(sub_idx),
                 averaging_period=averaging_period,
+                source=source,
                 exceeds_scale=False,
             )
 
@@ -172,6 +174,7 @@ def compute_sub_index(
         sub_index=500,
         category="Severe",
         averaging_period=averaging_period,
+        source=source,
         exceeds_scale=True,
     )
 
@@ -181,6 +184,7 @@ def calculate_cpcb_aqi(
     *,
     is_provisional: bool = False,
     averaging_periods: dict[str, str] | None = None,
+    pollutant_sources: dict[str, str] | None = None,
     assessment_type: str = "Estimated Location AQI",
 ) -> CPCBAQIResult:
     """Calculate India CPCB National AQI, reporting overall AQI only if minimum criteria are met.
@@ -190,6 +194,7 @@ def calculate_cpcb_aqi(
     overall_aqi, category, and prominent_pollutant remain None.
     """
     periods = averaging_periods or {}
+    sources = pollutant_sources or {}
     sub_indices: dict[str, CPCBSubIndex] = {}
     for param in CPCB_BREAKPOINTS:
         val = getattr(pollutants, param)
@@ -198,6 +203,7 @@ def calculate_cpcb_aqi(
                 param,
                 float(val),
                 averaging_period=periods.get(param),
+                source=sources.get(param),
             )
 
     if not sub_indices:
@@ -256,6 +262,8 @@ def describe_aqi_assessment(
         if aggregation_method and "median" in aggregation_method:
             return "Estimated Location AQI (Multi-station Median, OpenAQ)"
         return "Estimated Location AQI (Multi-station IDW, OpenAQ)"
+    if source == DataSourceType.HYBRID_OPENAQ_OPEN_METEO:
+        return "Estimated Location AQI (Hybrid: OpenAQ Ground + Open-Meteo Fill)"
     if source == DataSourceType.OPEN_METEO_FALLBACK:
         return "Estimated Location AQI (Modeled Open-Meteo Fallback)"
     return "Air Quality Assessment Unavailable"

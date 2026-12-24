@@ -38,6 +38,7 @@ SAFETY_SEVERITY_ORDER: dict[SafetyStatus, int] = {
 
 class DataSourceType(str, Enum):
     OPENAQ_GROUND = "OPENAQ_GROUND"
+    HYBRID_OPENAQ_OPEN_METEO = "HYBRID_OPENAQ_OPEN_METEO"
     OPEN_METEO_FALLBACK = "OPEN_METEO_FALLBACK"
     NONE = "NONE"
 
@@ -99,6 +100,7 @@ class CPCBSubIndex(BaseModel):
     sub_index: int
     category: str
     averaging_period: str | None = None
+    source: str | None = None
     exceeds_scale: bool = False
 
 
@@ -176,6 +178,7 @@ class ProvenanceRecord(BaseModel):
     fallback_reason: str | None = None
     aggregation_method: str | None = None
     averaging_periods: dict[str, str] = Field(default_factory=dict)
+    pollutant_sources: dict[str, str] = Field(default_factory=dict)
     observation_timestamp_utc: datetime | None = None
     openaq_stations_total: int = 0
     openaq_stations_fresh: int = 0
@@ -192,6 +195,7 @@ class ProvenanceRecord(BaseModel):
     openaq_latency_ms: float | None = None
     open_meteo_aq_latency_ms: float | None = None
     open_meteo_weather_latency_ms: float | None = None
+    open_meteo_cpcb_aqi: int | None = None
     open_meteo_us_aqi: int | None = None
     open_meteo_european_aqi: int | None = None
     cache_hit: bool = False
