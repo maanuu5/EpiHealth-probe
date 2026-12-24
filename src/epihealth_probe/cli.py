@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -23,6 +24,11 @@ from epihealth_probe.models import (
     FreshnessStatus,
     ProbeCoordinate,
     ProbeLocationReport,
+)
+from epihealth_probe.validation import (
+    append_validation_snapshots,
+    load_validation_snapshots,
+    render_validation_summary,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -79,6 +85,7 @@ def probe_coordinate(
         pollutants,
         is_provisional=is_provisional,
         averaging_periods=provenance.averaging_periods,
+        pollutant_sources=provenance.pollutant_sources,
         assessment_type=describe_aqi_assessment(
             provenance.air_quality_source,
             provenance.aggregation_method,
@@ -247,7 +254,11 @@ def render_probe_report(reports: list[ProbeLocationReport]) -> str:
     return "\n".join(lines)
 
 
-def run_probe(output_path: Path) -> list[ProbeLocationReport]:
+def run_probe(
+    output_path: Path | None = None,
+    *,
+    validation_log_path: Path | None = None,
+) -> list[ProbeLocationReport]:
     """Execute the empirical probe across all 4 target coordinates and write Markdown report."""
     load_dotenv()
     zones = load_geojson_zones(DEFAULT_GEOJSON_PATH)
@@ -267,9 +278,35 @@ def run_probe(output_path: Path) -> list[ProbeLocationReport]:
             )
         )
 
-    markdown = render_probe_report(reports)
-    output_path.write_text(markdown, encoding="utf-8")
+    if output_path is not None:
+        markdown = render_probe_report(reports)
+        output_path.write_text(markdown, encoding="utf-8")
+    if validation_log_path is not None:
+        append_validation_snapshots(reports, validation_log_path)
     return reports
+
+
+def run_validation(
+    log_path: Path,
+    summary_path: Path,
+    *,
+    cycles: int = 1,
+    interval_seconds: float = 0.0,
+    summary_only: bool = False,
+) -> str:
+    """Record one or more validation probe cycles to JSONL and write a multi-day summary."""
+    if not summary_only:
+        total_cycles = max(1, cycles)
+        for idx in range(total_cycles):
+            run_probe(output_path=None, validation_log_path=log_path)
+            if idx + 1 < total_cycles and interval_seconds > 0:
+                time.sleep(interval_seconds)
+
+    snapshots = load_validation_snapshots(log_path)
+    summary_md = render_validation_summary(snapshots, log_path=log_path)
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(summary_md, encoding="utf-8")
+    return summary_md
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -284,11 +321,61 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("PROBE_REPORT.md"),
         help="Path to write the Markdown probe report.",
     )
+    run_parser.add_argument(
+        "--validation-log",
+        type=Path,
+        default=None,
+        help="Optional JSONL path to append validation snapshots for multi-day tracking.",
+    )
+
+    val_parser = subparsers.add_parser(
+        "validate",
+        help="Append probe snapshots to a JSONL log and summarize multi-day reliability.",
+    )
+    val_parser.add_argument(
+        "--log",
+        type=Path,
+        default=Path("VALIDATION_LOG.jsonl"),
+        help="JSONL validation log file path.",
+    )
+    val_parser.add_argument(
+        "--summary",
+        type=Path,
+        default=Path("VALIDATION_REPORT.md"),
+        help="Markdown path to write the multi-day validation summary.",
+    )
+    val_parser.add_argument(
+        "--cycles",
+        type=int,
+        default=1,
+        help="Number of probe cycles to append when not using --summary-only.",
+    )
+    val_parser.add_argument(
+        "--interval-seconds",
+        type=float,
+        default=0.0,
+        help="Delay in seconds between cycles when --cycles > 1.",
+    )
+    val_parser.add_argument(
+        "--summary-only",
+        action="store_true",
+        help="Summarize an existing JSONL log without querying external APIs.",
+    )
 
     args = parser.parse_args(argv)
     if args.command == "run":
-        reports = run_probe(args.output)
+        reports = run_probe(args.output, validation_log_path=args.validation_log)
         print(f"Wrote {args.output} covering {len(reports)} coordinates.")
+        return 0
+    if args.command == "validate":
+        run_validation(
+            args.log,
+            args.summary,
+            cycles=args.cycles,
+            interval_seconds=args.interval_seconds,
+            summary_only=args.summary_only,
+        )
+        print(f"Updated {args.summary} from {args.log}.")
         return 0
     return 1
 
