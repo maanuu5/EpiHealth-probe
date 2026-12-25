@@ -256,3 +256,100 @@ def test_fastapi_endpoints_and_advisory_caching():
         assert "Generic Heat Threshold Fallback" in remote_body["heat_alert"]["plan_name"]
         assert counts["openaq"] == 1
         assert counts["sachet"] == 1
+
+
+def test_fastapi_hybrid_incomplete_openaq_response():
+    live_now = datetime.now(timezone.utc)
+    fresh_ts = (live_now - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+    times = [(live_now - timedelta(hours=23 - i)).strftime("%Y-%m-%dT%H:00") for i in range(25)]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "api.openaq.org/v3/locations?" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": 91,
+                            "name": "Partial PM Station",
+                            "provider": {"name": "CPCB"},
+                            "coordinates": {"latitude": 23.0369, "longitude": 72.5542},
+                            "distance": 150.0,
+                            "datetimeLast": {"utc": fresh_ts},
+                            "sensors": [
+                                {"id": 1, "parameter": {"name": "pm25", "units": "ug/m3"}},
+                                {"id": 2, "parameter": {"name": "pm10", "units": "ug/m3"}},
+                            ],
+                        }
+                    ]
+                },
+            )
+        if "/v3/locations/91/latest" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {"sensorsId": 1, "value": 82.0, "datetime": {"utc": fresh_ts}},
+                        {"sensorsId": 2, "value": 154.0, "datetime": {"utc": fresh_ts}},
+                    ]
+                },
+            )
+        if "air-quality-api.open-meteo.com" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "current": {"time": times[23], "uv_index": 3.5, "us_aqi": 120, "european_aqi": 60},
+                    "hourly": {
+                        "time": times,
+                        "pm2_5": [50.0] * 25,
+                        "pm10": [90.0] * 25,
+                        "nitrogen_dioxide": [32.0] * 25,
+                        "sulphur_dioxide": [14.0] * 25,
+                        "carbon_monoxide": [1000.0] * 25,
+                        "ozone": [44.0] * 25,
+                        "uv_index": [3.5] * 25,
+                    },
+                },
+            )
+        if "api.open-meteo.com" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "current": {
+                        "temperature_2m": 29.0,
+                        "relative_humidity_2m": 38.0,
+                        "apparent_temperature": 28.0,
+                        "precipitation": 0.0,
+                        "weather_code": 1,
+                    },
+                    "daily": {"temperature_2m_max": [33.0]},
+                },
+            )
+        if "sachet.ndma.gov.in" in url:
+            return httpx.Response(200, text="<html><body><dl></dl></body></html>")
+        if "cap-sources.s3.amazonaws.com" in url:
+            return httpx.Response(200, text="<rss version='2.0'><channel></channel></rss>")
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as hc:
+        service = AdvisoryService(
+            openaq_client=OpenAQClient(
+                api_key="test-key", http_client=hc, sleep_fn=lambda _: None, enable_hours=False
+            ),
+            open_meteo_client=OpenMeteoClient(http_client=hc),
+            sachet_client=SachetAlertClient(http_client=hc),
+        )
+        client = TestClient(create_app(service=service))
+        res = client.get("/advisory?lat=23.0369&lon=72.5542&city=ahmedabad")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["provenance"]["air_quality_source"] == "HYBRID_OPENAQ_OPEN_METEO"
+    assert body["provenance"]["stations_used_count"] == 1
+    assert body["provenance"]["open_meteo_cpcb_aqi"] is not None
+    assert "Hybrid" in body["cpcb_aqi"]["assessment_type"]
+    assert body["cpcb_aqi"]["sub_indices"]["pm25"]["source"] == "OPENAQ_GROUND"
+    assert body["cpcb_aqi"]["sub_indices"]["pm25"]["concentration"] == 82.0
+    assert body["cpcb_aqi"]["sub_indices"]["no2"]["source"] == "OPEN_METEO_MODELED"
+    assert body["cpcb_aqi"]["sub_indices"]["no2"]["concentration"] == 32.0

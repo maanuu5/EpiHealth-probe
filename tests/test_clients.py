@@ -669,3 +669,71 @@ def test_pollutant_specific_24h_vs_8h_averaging_and_chronological_sort():
         "co": "8h_rolling_max",
     }
     assert prov.observation_timestamp_utc is not None
+
+
+def test_incomplete_openaq_uses_hybrid_blend_instead_of_full_switch():
+    """Verify <3 OpenAQ ground pollutants keep ground data and supplement missing from Open-Meteo."""
+    fresh_ts = (NOW - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.startswith("https://api.openaq.org/v3/locations?"):
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": 808,
+                            "name": "PM-Only Station",
+                            "provider": {"name": "CPCB"},
+                            "coordinates": {"latitude": 23.035, "longitude": 72.553},
+                            "distance": 300.0,
+                            "datetimeLast": {"utc": fresh_ts},
+                            "sensors": [
+                                {"id": 811, "parameter": {"name": "pm25", "units": "ug/m3"}},
+                                {"id": 812, "parameter": {"name": "pm10", "units": "ug/m3"}},
+                            ],
+                        }
+                    ]
+                },
+            )
+        if "/v3/locations/808/latest" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {"sensorsId": 811, "value": 92.0, "datetime": {"utc": fresh_ts}},
+                        {"sensorsId": 812, "value": 165.0, "datetime": {"utc": fresh_ts}},
+                    ]
+                },
+            )
+        if "air-quality-api.open-meteo.com" in url:
+            return httpx.Response(200, json=_open_meteo_aq_payload(co_ug_m3=1400.0))
+        if "api.open-meteo.com" in url:
+            return httpx.Response(200, json=_open_meteo_weather_payload())
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    with _make_mock_client(handler) as http_client:
+        oaq = OpenAQClient(
+            api_key="test-key", http_client=http_client, sleep_fn=lambda _: None, enable_hours=False
+        )
+        om = OpenMeteoClient(http_client=http_client)
+        pollutants, is_prov, _, prov, _ = resolve_environmental_data(
+            23.0369, 72.5542, openaq_client=oaq, open_meteo_client=om, now_utc=NOW
+        )
+
+    assert prov.air_quality_source == DataSourceType.HYBRID_OPENAQ_OPEN_METEO
+    assert is_prov is True
+    assert prov.stations_used_count == 1
+    assert prov.used_station_ids == [808]
+    # Retained real ground PM values (NOT replaced by Open-Meteo's 70.0 / 130.0)
+    assert pollutants.pm25 == pytest.approx(92.0)
+    assert pollutants.pm10 == pytest.approx(165.0)
+    # Missing gases filled from Open-Meteo
+    assert pollutants.no2 == pytest.approx(40.0)
+    assert pollutants.co == pytest.approx(1.4)
+    assert prov.pollutant_sources["pm25"] == "OPENAQ_GROUND"
+    assert prov.pollutant_sources["pm10"] == "OPENAQ_GROUND"
+    assert prov.pollutant_sources["no2"] == "OPEN_METEO_MODELED"
+    assert prov.pollutant_sources["co"] == "OPEN_METEO_MODELED"
+    assert prov.open_meteo_cpcb_aqi is not None
