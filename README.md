@@ -69,13 +69,13 @@ GET /advisory?lat=...&lon=...&city=ahmedabad
 | `GET /cities/{city_id}` | City thresholds, alert settings, and preset coordinates |
 | `GET /advisory?lat=...&lon=...&city=ahmedabad` | CPCB AQI, heat alert, SACHET status, matched hazard zone, guidance, and provenance |
 
-Key files under `src/epihealth_probe/`: `api.py` (FastAPI routes), `service.py` (request pipeline), `clients.py` (OpenAQ v3, Open-Meteo, IDW/median, 35 km guard), `cpcb_aqi.py` (CPCB math), `city_config.py` (JSON config loader), `cache.py` (`TTLCache`), `alerts.py` (SACHET/IMD feed client), `geofence.py` (pure-Python ray-casting), `advisor.py` (HAP + rule engine), `models.py` (Pydantic models), and `cli.py` (multi-city probe script).
+Key files under `src/epihealth_probe/`: `api.py` (FastAPI routes), `service.py` (request pipeline), `clients.py` (OpenAQ v3, Open-Meteo, IDW/median, hybrid blend, 35 km guard), `cpcb_aqi.py` (CPCB math), `city_config.py` (JSON config loader), `cache.py` (`TTLCache`), `alerts.py` (SACHET/IMD feed client), `geofence.py` (pure-Python ray-casting), `advisor.py` (HAP + rule engine), `validation.py` (multi-day logger and summary), `models.py` (Pydantic models), and `cli.py` (multi-city probe and validation CLI).
 
 ### Data Sources
 
 | Source | Data Provided | Auth & Rate Limits | Fallback Behavior |
 |---|---|---|---|
-| **OpenAQ v3** | Ground stations (`/v3/locations`, `/latest`, 24 h `/sensors/{id}/hours`) | Optional free `OPENAQ_API_KEY`; 15-min city cache + `max_workers=3` | Falls back to `/latest` on `429` or sparse hours, or Open-Meteo if `< 3` fresh pollutants / no PM |
+| **OpenAQ v3** | Ground stations (`/v3/locations`, `/latest`, 24 h `/sensors/{id}/hours`) | Optional free `OPENAQ_API_KEY`; 15-min city cache + `max_workers=3` | Falls back to `/latest` on `429` or sparse hours, blends with Open-Meteo in hybrid mode when `< 3` fresh pollutants or no PM, or falls back fully to Open-Meteo if no fresh ground stations exist |
 | **Open-Meteo** | Current weather, `daily=temperature_2m_max`, UV, 24 h modeled AQ, US/EU AQI | No API key needed | Adds warning to provenance if unreachable |
 | **NDMA SACHET / IMD CAP RSS** | Official regional IMD and disaster bulletins | Handles SACHET HTML and IMD XML; 20-min `ETag` cache; 4 s timeout | Falls back cleanly (`status: "UNAVAILABLE"`) to local HAP thresholds |
 | **Sample GeoJSON** | 3 demo zones in `data/ahmedabad_sample_zones.geojson` | Local file (`is_synthetic_demo: true`) | Marked as synthetic demo zones, not official AMC boundaries |
@@ -112,11 +112,12 @@ Start the FastAPI server and open `http://127.0.0.1:8000/`:
 uvicorn epihealth_probe.api:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Query `/advisory` directly, run all **34** unit tests, or run the Stage 1 multi-city probe CLI:
+Query `/advisory` directly, run all **37** unit tests, run the Stage 1 multi-city probe CLI, or log and summarize multi-day validation checks:
 ```bash
 curl "http://127.0.0.1:8000/advisory?lat=23.0369&lon=72.5542&city=ahmedabad"
 pytest -v
 python -m epihealth_probe.cli run --output PROBE_REPORT.md
+python -m epihealth_probe.cli validate --log VALIDATION_LOG.jsonl --summary VALIDATION_REPORT.md
 ```
 
 ---
@@ -212,3 +213,11 @@ Hourly readings are sorted in time order before calculating **24-hour averages**
 Because the backend blends readings from multiple nearby stations (or falls back to Open-Meteo), the main Air Quality card now clearly states that the number is an **Estimated Location AQI** (either from multi-station OpenAQ averaging or modeled Open-Meteo fallback, not an official CPCB station bulletin), and shows the data source, observation timestamp, and provisional status right on the card.
 
 ![Navrangpura view highlighting Estimated Location AQI label, OpenAQ source, observation timestamp, and provisional status](docs/demo_estimated_aqi.png)
+
+### 4. Hybrid Incomplete-Data Handling
+When nearby ground stations measure fewer than 3 pollutants (or lack PM2.5/PM10), the service no longer throws away those live station readings to switch completely to Open-Meteo. Instead, it keeps every valid ground measurement and fills only the missing pollutants from Open-Meteo, tags the overall assessment as Provisional Hybrid, and labels each pollutant row as **Ground** or **Modeled** so the blend stays transparent.
+
+![Navrangpura view highlighting Hybrid OpenAQ Ground plus Open-Meteo Fill assessment and per-pollutant Ground vs Modeled source tags](docs/demo_hybrid_aqi.png)
+
+### 5. Multi-Day Validation Tracking
+A single snapshot does not show how often ground stations drop out or drift over time. The probe tool now includes a longitudinal validation logger (`validate` command) that appends daily probe runs to a JSONL log and summarizes across days how often each city relied on full ground data, hybrid fill, or Open-Meteo fallback, how many stations stayed fresh, and how closely ground CPCB AQI tracked Open-Meteo modeled CPCB AQI on the same scale.
