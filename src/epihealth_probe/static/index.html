@@ -390,7 +390,10 @@
       }
 
       const aqi = data.cpcb_aqi;
-      const basis = aqi.is_provisional ? "Provisional" : "Valid 24h/8h Ground";
+      const isHybrid = prov.air_quality_source === "HYBRID_OPENAQ_OPEN_METEO";
+      const basis = aqi.is_provisional
+        ? (isHybrid ? "Provisional Hybrid" : "Provisional")
+        : "Valid 24h/8h Ground";
       if (aqi.overall_aqi != null) {
         document.getElementById("aqi-value").textContent = aqi.overall_aqi;
         const prom = aqi.prominent_pollutant ? aqi.prominent_pollutant.toUpperCase() : "n/a";
@@ -414,11 +417,19 @@
         "latest_instantaneous": "Latest",
         "mixed_hourly_latest": "Mixed",
       };
+      const sourceLabelMap = {
+        "OPENAQ_GROUND": "Ground",
+        "OPEN_METEO_MODELED": "Modeled",
+      };
       const pollTable = document.getElementById("pollutant-table");
       pollTable.innerHTML = "";
       for (const [param, sub] of Object.entries(aqi.sub_indices || {})) {
         const win = periodMap[sub.averaging_period] || "";
-        const lbl = win ? `${param.toUpperCase()} (${win})` : param.toUpperCase();
+        const srcTag = isHybrid ? (sourceLabelMap[sub.source] || "") : "";
+        const metaParts = [win, srcTag].filter(Boolean);
+        const lbl = metaParts.length
+          ? `${param.toUpperCase()} (${metaParts.join(", ")})`
+          : param.toUpperCase();
         addKvRow(
           pollTable,
           lbl,
@@ -499,13 +510,25 @@
 
       const provTable = document.getElementById("provenance-summary");
       provTable.innerHTML = "";
+      const groundList = Object.entries(prov.pollutant_sources || {})
+        .filter(([, s]) => s === "OPENAQ_GROUND")
+        .map(([p]) => p.toUpperCase());
+      const modeledList = Object.entries(prov.pollutant_sources || {})
+        .filter(([, s]) => s === "OPEN_METEO_MODELED")
+        .map(([p]) => p.toUpperCase());
+      const sourceBreakdown = [
+        groundList.length ? `Ground: ${groundList.join(", ")}` : "",
+        modeledList.length ? `Modeled: ${modeledList.join(", ")}` : "",
+      ].filter(Boolean).join(" | ") || "n/a";
       const metrics = [
         ["Air Quality Source", prov.air_quality_source],
         ["Aggregation Method", prov.aggregation_method || "n/a"],
+        ["Pollutant Sources", sourceBreakdown],
         ["Stations Used", `${prov.stations_used_count} / ${prov.openaq_stations_total}`],
         ["Skipped Stale", `${prov.stations_skipped_stale_count} stations, ${prov.readings_skipped_stale_count} readings`],
         ["Advisory Cache Hit", String(prov.cache_hit)],
         ["City Pool Cache Hit", String(prov.city_pool_cache_hit)],
+        ["Open-Meteo CPCB AQI", String(prov.open_meteo_cpcb_aqi ?? "n/a")],
         ["Open-Meteo US AQI", String(prov.open_meteo_us_aqi ?? "n/a")],
       ];
       metrics.forEach(([k, v]) => addKvRow(provTable, k, v));
