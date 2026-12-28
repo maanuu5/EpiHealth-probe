@@ -1,0 +1,207 @@
+package org.epihealth.probe.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import org.epihealth.probe.data.FallbackOutcome
+import org.epihealth.probe.data.PlanStep
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun FallbackBottomSheet(
+    step: PlanStep,
+    areaId: String,
+    selectedReason: String?,
+    outcome: FallbackOutcome?,
+    isLoading: Boolean,
+    errorMessage: String?,
+    barrierStatusMessage: String?,
+    onSelectReason: (String) -> Unit,
+    onSubmitBarrier: (reason: String, consented: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var consentChecked by remember { mutableStateOf(false) }
+
+    val reasons = listOf(
+        "work" to "Working outdoors",
+        "no_shade" to "No shade",
+        "no_power" to "No electricity",
+        "cost" to "Too costly",
+        "no_water" to "No water",
+        "caregiving" to "Caring for family",
+        "cannot_leave_room" to "Stuck in room"
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = SurfaceWhite
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "What is making this hard?",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = InkPrimary
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                reasons.forEach { (key, label) ->
+                    FilterChip(
+                        selected = selectedReason == key,
+                        onClick = { onSelectReason(key) },
+                        label = { Text(label) }
+                    )
+                }
+            }
+
+            if (isLoading) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = StrongBorder,
+                    trackColor = HairlineBorder
+                )
+            }
+
+            if (errorMessage != null) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = SubtleFill,
+                    border = BorderStroke(1.dp, HairlineBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkPrimary,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            if (outcome != null) {
+                val isSafe = outcome.safeOptionAvailable
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (isSafe) SubtleFill else DangerRedBg,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSafe) HairlineBorder else DangerRed.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (isSafe) "Next best step" else "No fully safe option",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSafe) InkPrimary else DangerRed
+                        )
+                        Text(
+                            text = outcome.nextBestAction,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkPrimary
+                        )
+                        Text(
+                            text = outcome.explanation,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSecondary
+                        )
+
+                        if (outcome.showDangerSigns && outcome.dangerSigns.isNotEmpty()) {
+                            HorizontalDivider(color = DangerRed.copy(alpha = 0.25f))
+                            Text(
+                                text = "Watch for danger signs:",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = DangerRed
+                            )
+                            outcome.dangerSigns.forEach { sign ->
+                                Text(
+                                    text = "• $sign",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (selectedReason != null) {
+                HorizontalDivider(color = HairlineBorder)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = consentChecked,
+                            onCheckedChange = { consentChecked = it }
+                        )
+                        Text(
+                            text = "Share this barrier anonymously for $areaId (no name or GPS; shown only if 5+ people report it)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSecondary
+                        )
+                    }
+                    Button(
+                        onClick = { onSubmitBarrier(selectedReason, consentChecked) },
+                        enabled = consentChecked && barrierStatusMessage == null
+                    ) {
+                        Text("Share anonymously")
+                    }
+                    if (barrierStatusMessage != null) {
+                        Text(
+                            text = barrierStatusMessage,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkPrimary
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    }
+}
