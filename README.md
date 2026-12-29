@@ -2,7 +2,7 @@
 
 This is a Python and FastAPI backend proof-of-concept for **Ahmedabad**, built for **EpiHealth**. It is designed to sit behind a future Android app and includes a simple browser page (`GET /`) so you can test GPS coordinates and presets live. Putting the API calls and caching on the backend keeps the phone app fast, avoids OpenAQ rate limits, and filters out stale station readings before computing health advice.
 
-[Why a Backend](#why-a-backend) · [Demo](#demo) · [How Decisions Work](#how-decisions-work) · [Architecture & Data Sources](#architecture--data-sources) · [Limitations](#limitations) · [How to Run](#how-to-run) · [Sample Output](#sample-output) · [Refinements](#refinements)
+[Why a Backend](#why-a-backend) · [Demo](#demo) · [How Decisions Work](#how-decisions-work) · [Architecture & Data Sources](#architecture--data-sources) · [Limitations](#limitations) · [How to Run](#how-to-run) · [Sample Output](#sample-output) · [Refinements](#refinements) · [Android Prototype](#android-prototype)
 
 ---
 
@@ -69,7 +69,7 @@ GET /advisory?lat=...&lon=...&city=ahmedabad
 | `GET /cities/{city_id}` | City thresholds, alert settings, and preset coordinates |
 | `GET /advisory?lat=...&lon=...&city=ahmedabad` | CPCB AQI, heat alert, SACHET status, matched hazard zone, guidance, and provenance |
 
-Key files under `src/epihealth_probe/`: `api.py` (FastAPI routes), `service.py` (request pipeline), `clients.py` (OpenAQ v3, Open-Meteo, IDW/median, hybrid blend, 35 km guard), `cpcb_aqi.py` (CPCB math), `city_config.py` (JSON config loader), `cache.py` (`TTLCache`), `alerts.py` (SACHET/IMD feed client), `geofence.py` (pure-Python ray-casting), `advisor.py` (HAP + rule engine), `validation.py` (multi-day logger and summary), `models.py` (Pydantic models), and `cli.py` (multi-city probe and validation CLI).
+Key files under `src/epihealth_probe/`: `api.py` (FastAPI routes), `service.py` (request pipeline), `clients.py` (OpenAQ v3, Open-Meteo, IDW/median, hybrid blend, 35 km guard), `cpcb_aqi.py` (CPCB math), `city_config.py` (JSON config loader), `cache.py` (`TTLCache`), `alerts.py` (SACHET/IMD feed client), `geofence.py` (pure-Python ray-casting), `advisor.py` (HAP + rule engine), `validation.py` (multi-day logger and summary), `planner/` (day/night planner, step fallbacks, `k >= 5` barriers, forecast adapter, demo scenarios), `models.py` (Pydantic models), and `cli.py` (multi-city probe and validation CLI).
 
 ### Data Sources
 
@@ -112,7 +112,7 @@ Start the FastAPI server and open `http://127.0.0.1:8000/`:
 uvicorn epihealth_probe.api:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Query `/advisory` directly, run all **61** unit tests, run the Stage 1 multi-city probe CLI, or log and summarize multi-day validation checks:
+Query `/advisory` directly, run all **62** unit tests, run the Stage 1 multi-city probe CLI, or log and summarize multi-day validation checks:
 ```bash
 curl "http://127.0.0.1:8000/advisory?lat=23.0369&lon=72.5542&city=ahmedabad"
 pytest -v
@@ -222,25 +222,66 @@ When nearby ground stations measure fewer than 3 pollutants (or lack PM2.5/PM10)
 ### 5. Multi-Day Validation Tracking
 A single snapshot does not show how often ground stations drop out or drift over time. The probe tool now includes a longitudinal validation logger (`validate` command) that appends daily probe runs to a JSONL log and summarizes across days how often each city relied on full ground data, hybrid fill, or Open-Meteo fallback, how many stations stayed fresh, and how closely ground CPCB AQI tracked Open-Meteo modeled CPCB AQI on the same scale.
 
-### 6. Daily Plan, Fallback Engine & Android Prototype
-To turn live environmental readings into practical daily action on a phone, the backend now includes a deterministic Day/Night Planner (`src/epihealth_probe/planner/`) paired with a 4-screen Kotlin and Jetpack Compose Android prototype (`android/`):
+---
 
-- **Conflict-Resolved Day + Home-Aware Night Plan (`POST /api/v1/plan`):** Groups hourly heat and PM2.5 forecasts into Morning, Midday, Evening, and Night steps with clear window guidance (`open`, `close`, or `brief_vent_only`), identifies the safest 2-hour outdoor window, keeps existing SACHET/IMD alerts and dietary/hydration tips visible, and adjusts Night guidance from user-set home traits (`top_floor`, `metal_roof`, cooling type, and power-cut backup steps) labeled clearly as estimates without room sensors.
-- **City-Configurable Daily vs. Hourly Heat Thresholds:** Preserves AMC daily-max Heat Action Plan brackets (`WHITE <= 41.0 C`, `YELLOW 41.1-43.0 C`, `ORANGE 43.1-44.9 C`, `RED >= 45.0 C`) for the status banner while separating hourly afternoon heat bands in city JSON configs (`data/cities/ahmedabad.json`), plus preserving CPCB `>= 3` pollutant / `>= 16h` (24h) and `>= 6h` (8h `co`/`o3`) rules and `Provisional Hybrid` ground-vs-modeled labels.
-- **"I Can't Do This" Fallbacks & Consent-Gated Area Barriers (`POST /api/v1/plan/fallback`, `POST /api/v1/barriers`, `GET /api/v1/barriers/summary`):** Lets users tap barriers (`work`, `no_shade`, `cost`, `no_power`, `no_water`, `caregiving`, `cannot_leave_room`) for realistic next-best steps, enforces a hard safety floor with offline Danger Signs under extreme heat or air conditions (including a fluid/salt restriction caveat for ORS/salted hydration), and suppresses anonymous area barrier counts when group size is below 5 (`k >= 5`, zero PII or GPS fields accepted).
-- **Android Prototype (`android/`):** Supports Live feeds plus 3 offline Demo Scenarios (`heat_smog_clash`, `extreme_heat_power_cut`, `missing_air_partial`), optional coarse device GPS for local weather/AQI lookup (never sent to barrier reports), offline plan caching, and a bundled Airplane-Mode Danger Signs & Official Sources tab.
+## Android Prototype
 
-Run and verify locally on Windows PowerShell:
+A minimal Kotlin and Jetpack Compose Android client (`android/`) connects to the FastAPI backend so the guidance can be tested end-to-end on a phone. Rather than building another screen of raw weather numbers, it translates environmental feeds into plain daily actions, realistic backups when advice cannot be followed, and offline emergency information.
+
+### Screenshots
+
+<table>
+  <tr>
+    <td align="center"><strong>Today Plan &amp; Best Window</strong></td>
+    <td align="center"><strong>&ldquo;I Can&rsquo;t Do This&rdquo; Backup &amp; Consent</strong></td>
+    <td align="center"><strong>Offline Danger Signs</strong></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/android_today.png" alt="Today plan screen showing Ahmedabad live temperature, CPCB AQI, best outdoor window, and Day/Night blocks" width="245" /></td>
+    <td align="center"><img src="docs/android_fallback.png" alt="I can't do this sheet showing safety floor, danger signs, and unchecked anonymous area reporting" width="245" /></td>
+    <td align="center"><img src="docs/android_danger_signs.png" alt="Offline Danger Signs screen showing Heat Emergency and Breathing Emergency symptoms and sources" width="245" /></td>
+  </tr>
+</table>
+
+### What the App Includes
+
+**Core Practical Guidance**
+
+- **One Clear Day &amp; Night Plan (No Mixed Messages):** Checks heat and air pollution together so instructions never clash (such as telling you to open windows for heat while closing them for smoke or smog). Gives one plain step for **Morning, Midday, Evening, and Night**, seasonal food and water tips, and tailored night sleep and no-electricity cooling tips based on a quick one-time home setup (top floor, tin/metal roof, fan/cooler/AC, and power cuts). Notice: room heat is clearly marked as an estimate since the phone has no indoor thermometer.
+- **&ldquo;I Can&rsquo;t Do This&rdquo; Backups &amp; Anonymous Area Feedback:** Health apps often give advice people cannot follow in daily life. If a user cannot follow a step due to work, lack of shade or water, cost, caregiving, or a power cut, tapping **&ldquo;I can&rsquo;t do this&rdquo;** gives the next safest realistic option. In extreme conditions with no safe workaround, it warns clearly and shows emergency danger signs (reminding users to follow doctor fluid or salt limits). Users can also choose (unchecked by default) to share what blocked them anonymously by area, shown only when 5 or more people report the same issue, with zero name or GPS saved.
+
+**Everyday Essentials Built In**
+
+- **Official Government Alerts:** Shows active NDMA SACHET and IMD weather or disaster alerts at the top when issued for the city.
+- **Best Time to Go Outside:** Highlights the safest 2-hour outdoor window of the day (`Best Outside`).
+- **Clear, Honest Data Labels:** Displays local time (`GMT+05:30`), labels whether air numbers come from local ground stations or estimates (with full source details under **Details**), and shows **`Overall N/A`** alongside available pollutant readings when `< 3` pollutants exist instead of guessing.
+- **Works Offline + Danger Signs:** Saves the last live plan on the phone for Airplane Mode and keeps separate **Heat Emergency** and **Breathing / Air Emergency** warning signs bundled offline at all times.
+- **Simple Visual Icons:** Pairs clean time-of-day, heat, air, and emergency icons with short plain sentences so advice can be scanned in seconds.
+
+### Planner Endpoints &amp; Reproducibility
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/cities` | Lists configured city profiles (`data/cities/*.json`) |
+| `POST /api/v1/plan` | Generates the 4-block Day/Night plan (`?scenario=live \| heat_smog_clash \| extreme_heat_power_cut \| missing_air_partial`) |
+| `POST /api/v1/plan/fallback` | Returns realistic backup steps or extreme-exposure danger signs |
+| `POST /api/v1/barriers` | Records consented coarse area barriers (rejects PII / `lat` / `lon` with HTTP `422`) |
+| `GET /api/v1/barriers/summary` | Returns area barrier counts suppressed below `min_group_size=5` |
+
+Built-in demo scenarios are accessible from the top-right menu (`⋮`) on the Today screen so reviewers can verify heat-and-smog clashes, power-cut warnings, and incomplete AQI states without waiting for extreme weather.
+
 ```powershell
-# 1. Start the FastAPI backend (accessible to emulator/USB phone)
+# 1. Start the FastAPI backend reachable by phone/emulator
 uvicorn epihealth_probe.api:app --host 0.0.0.0 --port 8000
 
-# 2. Run all 61 backend pytest tests
+# 2. Run all 62 backend pytest tests
 python -m pytest -v
 
-# 3. Run Android JVM tests and build the debug APK
+# 3. Run Android JVM unit tests (4 tests) and build the debug APK
 cd android; .\gradlew.bat testDebugUnitTest assembleDebug
 
-# 4. Forward port 8000 to a physical Android phone over USB
-adb reverse tcp:8000 tcp:8000
+# 4. Install on a USB Android phone with USB Debugging enabled
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb reverse tcp:8000 tcp:8000
+& $adb install -r "android\app\build\outputs\apk\debug\app-debug.apk"
 ```
