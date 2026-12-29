@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,9 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.epihealth.probe.data.CurrentStatusBanner
 import org.epihealth.probe.data.DailyPlanResponse
+import org.epihealth.probe.data.FallbackOutcome
 import org.epihealth.probe.data.PlanStep
 import java.time.LocalTime
 import java.util.Locale
@@ -49,9 +52,11 @@ fun TodayScreen(
     errorMessage: String?,
     offlineSavedLabel: String?,
     activeScenario: String,
+    appliedFallbacks: Map<String, FallbackOutcome>,
     onSelectScenario: (String) -> Unit,
     onRefresh: () -> Unit,
-    onCantDoStep: (PlanStep) -> Unit
+    onCantDoStep: (PlanStep) -> Unit,
+    onRestoreStep: (String) -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var detailsExpanded by remember { mutableStateOf(false) }
@@ -79,21 +84,29 @@ fun TodayScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            ) {
                 Text(
                     text = plan?.status?.cityName?.ifBlank { "Today" } ?: "Today",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = InkPrimary
+                    color = InkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = if (plan?.status?.isDemoScenario == true) {
-                        "Demo mode: ${plan.status.scenarioName ?: activeScenario}"
+                        "Demo: ${plan.status.scenarioName ?: activeScenario}"
                     } else {
                         "Daily heat & air guidance"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = InkSecondary
+                    color = InkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -157,10 +170,31 @@ fun TodayScreen(
 
         if (plan != null) {
             if (plan.status.isDemoScenario) {
-                NoticeStrip(
-                    text = "DEMO SCENARIO active (${plan.status.scenarioName ?: activeScenario}). Open menu (⋮) to switch back to Live.",
-                    isAlert = false
-                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = NoticeBg,
+                    border = BorderStroke(1.dp, HairlineBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Demo scenario active",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = InkPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { onSelectScenario("live") }) {
+                            Text("Back to Live", color = InkPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
 
             // Active official alert shown cleanly only when active
@@ -209,7 +243,9 @@ fun TodayScreen(
                 StepCard(
                     step = step,
                     isNow = step.block == currentBlockKey,
-                    onCantDo = { onCantDoStep(step) }
+                    appliedFallback = appliedFallbacks[step.stepId],
+                    onCantDo = { onCantDoStep(step) },
+                    onRestore = { onRestoreStep(step.stepId) }
                 )
             }
 
@@ -378,7 +414,11 @@ private fun SummaryStatusCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val timeShort = status.observedAtIso.replace("T", " ").take(16) + " UTC"
+                val timeShort = if (status.observedAtIso.isNotBlank()) {
+                    status.observedAtIso.replace("T", " ").take(16) + " UTC"
+                } else {
+                    "n/a"
+                }
                 Text(
                     text = "${status.airAssessmentLabel} · $timeShort",
                     style = MaterialTheme.typography.labelSmall,
@@ -433,7 +473,9 @@ private fun SummaryStatusCard(
 private fun StepCard(
     step: PlanStep,
     isNow: Boolean,
-    onCantDo: () -> Unit
+    appliedFallback: FallbackOutcome?,
+    onCantDo: () -> Unit,
+    onRestore: () -> Unit
 ) {
     val blockTitle = when (step.block) {
         "morning" -> "Morning · 05:00–11:00"
@@ -448,14 +490,15 @@ private fun StepCard(
         else -> "Brief vent only"
     }
     val isExtremeNight = step.category == "night_extreme_heat"
+    val isBackupDanger = appliedFallback != null && !appliedFallback.safeOptionAvailable
 
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = if (isExtremeNight) DangerRedBg else SurfaceWhite,
+        color = if (isExtremeNight || isBackupDanger) DangerRedBg else SurfaceWhite,
         border = BorderStroke(
-            width = if (isNow || isExtremeNight) 1.5.dp else 1.dp,
+            width = if (isNow || isExtremeNight || isBackupDanger) 1.5.dp else 1.dp,
             color = when {
-                isExtremeNight -> DangerRed
+                isExtremeNight || isBackupDanger -> DangerRed
                 isNow -> StrongBorder
                 else -> HairlineBorder
             }
@@ -479,7 +522,7 @@ private fun StepCard(
                         text = blockTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isExtremeNight) DangerRed else InkPrimary
+                        color = if (isExtremeNight || isBackupDanger) DangerRed else InkPrimary
                     )
                     if (isNow) {
                         Surface(
@@ -497,49 +540,82 @@ private fun StepCard(
                 }
 
                 Text(
-                    text = windowLabel,
+                    text = if (appliedFallback != null) "Backup step" else windowLabel,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
-                    color = InkSecondary
+                    color = if (isBackupDanger) DangerRed else InkSecondary
                 )
             }
 
-            Text(
-                text = step.action,
-                style = MaterialTheme.typography.bodyMedium,
-                color = InkPrimary
-            )
-
-            Text(
-                text = step.reason,
-                style = MaterialTheme.typography.bodySmall,
-                color = InkSecondary
-            )
-
-            if (!step.powerCutAction.isNullOrBlank()) {
-                HorizontalDivider(color = HairlineBorder)
+            if (appliedFallback != null) {
                 Text(
-                    text = "If power goes out: ${step.powerCutAction.removePrefix("Power-cut backup: ")}",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = appliedFallback.nextBestAction,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = InkPrimary
                 )
-            }
-
-            if (step.block == "night" && !step.confidenceNote.isNullOrBlank()) {
                 Text(
-                    text = step.confidenceNote,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = InkMuted
+                    text = appliedFallback.explanation,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSecondary
                 )
-            }
+                if (appliedFallback.showDangerSigns && appliedFallback.dangerSigns.isNotEmpty()) {
+                    HorizontalDivider(color = DangerRed.copy(alpha = 0.25f))
+                    Text(
+                        text = appliedFallback.dangerSigns.joinToString("\n• ", prefix = "• "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DangerRed
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onCantDo,
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("Change barrier", color = InkPrimary)
+                    }
+                    TextButton(onClick = onRestore) {
+                        Text("Reset", color = InkSecondary)
+                    }
+                }
+            } else {
+                Text(
+                    text = step.action,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkPrimary
+                )
 
-            if (step.fallbackAvailable) {
-                OutlinedButton(
-                    onClick = onCantDo,
-                    border = BorderStroke(1.dp, HairlineBorder),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text("I can't do this", color = InkPrimary)
+                Text(
+                    text = step.reason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSecondary
+                )
+
+                if (!step.powerCutAction.isNullOrBlank()) {
+                    HorizontalDivider(color = HairlineBorder)
+                    Text(
+                        text = "If power goes out: ${step.powerCutAction.removePrefix("Power-cut backup: ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkPrimary
+                    )
+                }
+
+                if (step.block == "night" && !step.confidenceNote.isNullOrBlank()) {
+                    Text(
+                        text = step.confidenceNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkMuted
+                    )
+                }
+
+                if (step.fallbackAvailable) {
+                    OutlinedButton(
+                        onClick = onCantDo,
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("I can't do this", color = InkPrimary)
+                    }
                 }
             }
         }

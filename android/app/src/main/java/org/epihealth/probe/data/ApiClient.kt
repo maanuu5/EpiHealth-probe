@@ -18,8 +18,14 @@ class PlannerApiClient {
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
-    private fun cleanUrl(baseUrl: String): String =
-        baseUrl.trim().trimEnd('/')
+    private fun cleanUrl(baseUrl: String): String {
+        val trimmed = baseUrl.trim().trimEnd('/')
+        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+    }
 
     suspend fun checkHealth(baseUrl: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {

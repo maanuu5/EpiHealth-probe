@@ -13,14 +13,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -32,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.epihealth.probe.data.FallbackOutcome
 import org.epihealth.probe.data.PlanStep
@@ -44,24 +50,46 @@ fun FallbackBottomSheet(
     selectedReason: String?,
     outcome: FallbackOutcome?,
     isLoading: Boolean,
+    isSubmittingBarrier: Boolean,
     errorMessage: String?,
     barrierStatusMessage: String?,
     onSelectReason: (String) -> Unit,
     onSubmitBarrier: (reason: String, consented: Boolean) -> Unit,
+    onUseStep: (FallbackOutcome) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var consentChecked by remember { mutableStateOf(false) }
+    var consentChecked by remember(step.stepId, selectedReason) { mutableStateOf(false) }
 
-    val reasons = listOf(
-        "work" to "Working outdoors",
-        "no_shade" to "No shade",
-        "no_power" to "No electricity",
-        "cost" to "Too costly",
-        "no_water" to "No water",
-        "caregiving" to "Caring for family",
-        "cannot_leave_room" to "Stuck in room"
-    )
+    val blockTitle = when (step.block) {
+        "morning" -> "Morning · 05:00–11:00"
+        "midday" -> "Midday · 11:00–17:00"
+        "evening" -> "Evening · 17:00–21:00"
+        "night" -> "Night · 21:00–05:00"
+        else -> step.block
+    }
+
+    val reasons = remember(step.block) {
+        if (step.block == "night") {
+            listOf(
+                "no_power" to "No electricity",
+                "cannot_leave_room" to "Stuck in room",
+                "cost" to "Too costly",
+                "no_water" to "No water",
+                "caregiving" to "Caring for family"
+            )
+        } else {
+            listOf(
+                "work" to "Working outdoors",
+                "no_shade" to "No shade",
+                "no_water" to "No water",
+                "cost" to "Too costly",
+                "caregiving" to "Caring for family",
+                "cannot_leave_room" to "Can't leave room",
+                "no_power" to "No electricity"
+            )
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -72,15 +100,33 @@ fun FallbackBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "What is making this hard?",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = InkPrimary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "What is making this hard?",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkPrimary
+                    )
+                    Text(
+                        text = "$blockTitle: ${step.action}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close", tint = InkPrimary)
+                }
+            }
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -171,7 +217,7 @@ fun FallbackBottomSheet(
                 }
             }
 
-            if (selectedReason != null) {
+            if (selectedReason != null && outcome != null) {
                 HorizontalDivider(color = HairlineBorder)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,12 +231,28 @@ fun FallbackBottomSheet(
                             color = InkSecondary
                         )
                     }
-                    Button(
-                        onClick = { onSubmitBarrier(selectedReason, consentChecked) },
-                        enabled = consentChecked && barrierStatusMessage == null
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Share anonymously")
+                        if (consentChecked && barrierStatusMessage == null) {
+                            OutlinedButton(
+                                onClick = { onSubmitBarrier(selectedReason, consentChecked) },
+                                enabled = !isSubmittingBarrier,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (isSubmittingBarrier) "Sending..." else "Share anonymously")
+                            }
+                        }
+                        Button(
+                            onClick = { onUseStep(outcome) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Use this step")
+                        }
                     }
+
                     if (barrierStatusMessage != null) {
                         Text(
                             text = barrierStatusMessage,
@@ -201,7 +263,7 @@ fun FallbackBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
         }
     }
 }
