@@ -45,10 +45,14 @@ import org.epihealth.probe.data.PlanRequest
 import org.epihealth.probe.data.PlanStep
 import org.epihealth.probe.data.PlannerApiClient
 import org.epihealth.probe.data.PlannerJson
+import org.epihealth.probe.ui.AccentSky
+import org.epihealth.probe.ui.BgObsidianBottom
+import org.epihealth.probe.ui.CardDark
 import org.epihealth.probe.ui.DangerSignsScreen
 import org.epihealth.probe.ui.EpiHealthTheme
 import org.epihealth.probe.ui.FallbackBottomSheet
 import org.epihealth.probe.ui.HomeSetupScreen
+import org.epihealth.probe.ui.TextMutedDark
 import org.epihealth.probe.ui.TodayScreen
 import java.time.LocalDate
 import java.time.LocalTime
@@ -57,7 +61,10 @@ import java.time.format.DateTimeFormatter
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         setContent {
             EpiHealthTheme {
                 EpiHealthProbeApp(context = applicationContext)
@@ -217,8 +224,9 @@ private fun EpiHealthProbeApp(context: Context) {
     }
 
     Scaffold(
+        containerColor = BgObsidianBottom,
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = CardDark) {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },

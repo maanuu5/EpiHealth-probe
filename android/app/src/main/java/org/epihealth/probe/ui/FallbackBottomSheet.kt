@@ -94,7 +94,7 @@ fun FallbackBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SurfaceWhite
+        containerColor = BgObsidianTop
     ) {
         Column(
             modifier = Modifier
@@ -113,18 +113,18 @@ fun FallbackBottomSheet(
                         text = "What is making this hard?",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = InkPrimary
+                        color = TextPrimaryDark
                     )
                     Text(
                         text = "$blockTitle: ${step.action}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = InkSecondary,
+                        color = TextSecondaryDark,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close", tint = InkPrimary)
+                    Icon(Icons.Outlined.Close, contentDescription = "Close", tint = TextPrimaryDark)
                 }
             }
 
@@ -144,22 +144,22 @@ fun FallbackBottomSheet(
             if (isLoading) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
-                    color = StrongBorder,
-                    trackColor = HairlineBorder
+                    color = AccentSky,
+                    trackColor = CardDarkElevated
                 )
             }
 
             if (errorMessage != null) {
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = SubtleFill,
-                    border = BorderStroke(1.dp, HairlineBorder),
+                    shape = RoundedCornerShape(14.dp),
+                    color = AccentSkySoftBg,
+                    border = BorderStroke(1.dp, AccentSkyBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = errorMessage,
                         style = MaterialTheme.typography.bodySmall,
-                        color = InkPrimary,
+                        color = TextSecondaryDark,
                         modifier = Modifier.padding(12.dp)
                     )
                 }
@@ -168,48 +168,48 @@ fun FallbackBottomSheet(
             if (outcome != null) {
                 val isSafe = outcome.safeOptionAvailable
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (isSafe) SubtleFill else DangerRedBg,
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (isSafe) CardDark else DangerRedBgDark,
                     border = BorderStroke(
                         1.dp,
-                        if (isSafe) HairlineBorder else DangerRed.copy(alpha = 0.5f)
+                        if (isSafe) CardBorderDark else DangerRedBorderDark
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = if (isSafe) "Next best step" else "No fully safe option",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isSafe) InkPrimary else DangerRed
+                            color = if (isSafe) AccentSky else DangerRedDark
                         )
                         Text(
                             text = outcome.nextBestAction,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = InkPrimary
+                            color = TextPrimaryDark
                         )
                         Text(
                             text = outcome.explanation,
                             style = MaterialTheme.typography.bodySmall,
-                            color = InkSecondary
+                            color = TextSecondaryDark
                         )
 
                         if (outcome.showDangerSigns && outcome.dangerSigns.isNotEmpty()) {
-                            HorizontalDivider(color = DangerRed.copy(alpha = 0.25f))
+                            HorizontalDivider(color = DangerRedBorderDark)
                             Text(
                                 text = "Watch for danger signs:",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = DangerRed
+                                color = DangerRedDark
                             )
                             outcome.dangerSigns.forEach { sign ->
                                 Text(
                                     text = "• $sign",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = InkPrimary
+                                    color = TextPrimaryDark
                                 )
                             }
                         }
@@ -218,7 +218,7 @@ fun FallbackBottomSheet(
             }
 
             if (selectedReason != null && outcome != null) {
-                HorizontalDivider(color = HairlineBorder)
+                HorizontalDivider(color = CardBorderDark)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
@@ -228,7 +228,7 @@ fun FallbackBottomSheet(
                         Text(
                             text = "Share this barrier anonymously for $areaId (no name or GPS; shown only if 5+ people report it)",
                             style = MaterialTheme.typography.bodySmall,
-                            color = InkSecondary
+                            color = TextSecondaryDark
                         )
                     }
 
@@ -240,16 +240,27 @@ fun FallbackBottomSheet(
                             OutlinedButton(
                                 onClick = { onSubmitBarrier(selectedReason, consentChecked) },
                                 enabled = !isSubmittingBarrier,
+                                border = BorderStroke(1.dp, CardBorderDark),
+                                shape = RoundedCornerShape(50),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(if (isSubmittingBarrier) "Sending..." else "Share anonymously")
+                                Text(
+                                    text = if (isSubmittingBarrier) "Sending..." else "Share",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                         Button(
                             onClick = { onUseStep(outcome) },
+                            shape = RoundedCornerShape(50),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Use this step")
+                            Text(
+                                text = "Use this step",
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
 
@@ -257,7 +268,7 @@ fun FallbackBottomSheet(
                         Text(
                             text = barrierStatusMessage,
                             style = MaterialTheme.typography.labelSmall,
-                            color = InkPrimary
+                            color = SafeEmeraldDot
                         )
                     }
                 }
