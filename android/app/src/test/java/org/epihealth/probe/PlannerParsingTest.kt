@@ -28,6 +28,7 @@ class PlannerParsingTest {
                 "averaging_periods": {"pm25": "24h_mean", "pm10": "24h_mean"},
                 "dominant_pollutant": "pm25",
                 "dominant_sub_index": 127,
+                "sub_indices": {"pm25": 127, "pm10": 117},
                 "air_data_status": "provisional",
                 "air_assessment_label": "Provisional Hybrid",
                 "is_hybrid": true,
@@ -73,6 +74,8 @@ class PlannerParsingTest {
         assertEquals("Modeled", parsed.status.pollutantSources["no2"])
         assertEquals("pm25", parsed.status.dominantPollutant)
         assertEquals(127, parsed.status.dominantSubIndex)
+        assertEquals(127, parsed.status.subIndices["pm25"])
+        assertEquals(117, parsed.status.subIndices["pm10"])
         assertEquals("NONE_ACTIVE", parsed.officialAlerts?.status)
         assertEquals(1, parsed.dietaryHydrationGuidance.size)
         assertEquals(1, parsed.steps.size)

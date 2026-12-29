@@ -31,6 +31,7 @@ data class CurrentStatusBanner(
     @SerializedName("averaging_periods") val averagingPeriods: Map<String, String> = emptyMap(),
     @SerializedName("dominant_pollutant") val dominantPollutant: String? = null,
     @SerializedName("dominant_sub_index") val dominantSubIndex: Int? = null,
+    @SerializedName("sub_indices") val subIndices: Map<String, Int> = emptyMap(),
     @SerializedName("air_data_status") val airDataStatus: String = "missing",
     @SerializedName("air_assessment_label") val airAssessmentLabel: String = "",
     @SerializedName("is_hybrid") val isHybrid: Boolean = false,
