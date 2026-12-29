@@ -112,7 +112,7 @@ Start the FastAPI server and open `http://127.0.0.1:8000/`:
 uvicorn epihealth_probe.api:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Query `/advisory` directly, run all **37** unit tests, run the Stage 1 multi-city probe CLI, or log and summarize multi-day validation checks:
+Query `/advisory` directly, run all **61** unit tests, run the Stage 1 multi-city probe CLI, or log and summarize multi-day validation checks:
 ```bash
 curl "http://127.0.0.1:8000/advisory?lat=23.0369&lon=72.5542&city=ahmedabad"
 pytest -v
@@ -221,3 +221,26 @@ When nearby ground stations measure fewer than 3 pollutants (or lack PM2.5/PM10)
 
 ### 5. Multi-Day Validation Tracking
 A single snapshot does not show how often ground stations drop out or drift over time. The probe tool now includes a longitudinal validation logger (`validate` command) that appends daily probe runs to a JSONL log and summarizes across days how often each city relied on full ground data, hybrid fill, or Open-Meteo fallback, how many stations stayed fresh, and how closely ground CPCB AQI tracked Open-Meteo modeled CPCB AQI on the same scale.
+
+### 6. Daily Plan, Fallback Engine & Android Prototype
+To turn live environmental readings into practical daily action on a phone, the backend now includes a deterministic Day/Night Planner (`src/epihealth_probe/planner/`) paired with a 4-screen Kotlin and Jetpack Compose Android prototype (`android/`):
+
+- **Conflict-Resolved Day + Home-Aware Night Plan (`POST /api/v1/plan`):** Groups hourly heat and PM2.5 forecasts into Morning, Midday, Evening, and Night steps with clear window guidance (`open`, `close`, or `brief_vent_only`), identifies the safest 2-hour outdoor window, keeps existing SACHET/IMD alerts and dietary/hydration tips visible, and adjusts Night guidance from user-set home traits (`top_floor`, `metal_roof`, cooling type, and power-cut backup steps) labeled clearly as estimates without room sensors.
+- **City-Configurable Daily vs. Hourly Heat Thresholds:** Preserves AMC daily-max Heat Action Plan brackets (`WHITE <= 41.0 C`, `YELLOW 41.1-43.0 C`, `ORANGE 43.1-44.9 C`, `RED >= 45.0 C`) for the status banner while separating hourly afternoon heat bands in city JSON configs (`data/cities/ahmedabad.json`), plus preserving CPCB `>= 3` pollutant / `>= 16h` (24h) and `>= 6h` (8h `co`/`o3`) rules and `Provisional Hybrid` ground-vs-modeled labels.
+- **"I Can't Do This" Fallbacks & Consent-Gated Area Barriers (`POST /api/v1/plan/fallback`, `POST /api/v1/barriers`, `GET /api/v1/barriers/summary`):** Lets users tap barriers (`work`, `no_shade`, `cost`, `no_power`, `no_water`, `caregiving`, `cannot_leave_room`) for realistic next-best steps, enforces a hard safety floor with offline Danger Signs under extreme heat or air conditions (including a fluid/salt restriction caveat for ORS/salted hydration), and suppresses anonymous area barrier counts when group size is below 5 (`k >= 5`, zero PII or GPS fields accepted).
+- **Android Prototype (`android/`):** Supports Live feeds plus 3 offline Demo Scenarios (`heat_smog_clash`, `extreme_heat_power_cut`, `missing_air_partial`), optional coarse device GPS for local weather/AQI lookup (never sent to barrier reports), offline plan caching, and a bundled Airplane-Mode Danger Signs & Official Sources tab.
+
+Run and verify locally on Windows PowerShell:
+```powershell
+# 1. Start the FastAPI backend (accessible to emulator/USB phone)
+uvicorn epihealth_probe.api:app --host 0.0.0.0 --port 8000
+
+# 2. Run all 61 backend pytest tests
+python -m pytest -v
+
+# 3. Run Android JVM tests and build the debug APK
+cd android; .\gradlew.bat testDebugUnitTest assembleDebug
+
+# 4. Forward port 8000 to a physical Android phone over USB
+adb reverse tcp:8000 tcp:8000
+```
