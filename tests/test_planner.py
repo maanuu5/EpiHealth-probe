@@ -485,6 +485,18 @@ def test_19_fallback_fluid_salt_restriction_caveat():
     assert "ORS" in out.next_best_action or "salted" in out.next_best_action.lower()
     assert SALT_FLUID_CAVEAT in out.next_best_action
 
+    mild_work = evaluate_fallback(
+        FallbackRequest(
+            step_id="step_morning",
+            category=ActionCategory.NORMAL_OUTDOOR,
+            heat_level=HazardLevel.LOW,
+            air_level=HazardLevel.LOW,
+            reason=BarrierReason.WORK,
+        )
+    )
+    assert mild_work.safe_option_available is True
+    assert "risks are currently low" in mild_work.next_best_action.lower()
+
 
 def test_20_fallback_hard_safety_floors():
     day_floor = evaluate_fallback(

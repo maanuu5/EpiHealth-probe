@@ -125,6 +125,34 @@ def _lookup_realistic_backup(req: FallbackRequest, hours_hint: str) -> tuple[str
     reason = req.reason
 
     specific: dict[tuple[ActionCategory, BarrierReason], tuple[str, str]] = {
+        (ActionCategory.NORMAL_OUTDOOR, BarrierReason.WORK): (
+            "Outdoor heat and air risks are currently low. Carry out work duties at a normal comfortable pace and keep drinking water handy.",
+            "Current conditions do not require shifting outdoor work hours.",
+        ),
+        (ActionCategory.NORMAL_OUTDOOR, BarrierReason.NO_SHADE): (
+            "Temperatures are mild right now, so occasional sun exposure is manageable; take normal rest breaks as comfortable.",
+            "Sun heat is within safe range for this window.",
+        ),
+        (ActionCategory.NORMAL_OUTDOOR, BarrierReason.NO_WATER): (
+            "Carry a reusable water bottle when convenient or use nearby drinking-water points before exertion picks up later.",
+            "Heat strain is low now, so simple regular hydration is enough.",
+        ),
+        (ActionCategory.NORMAL_OUTDOOR, BarrierReason.NO_POWER): (
+            "Natural cross-ventilation works well right now since outdoor temperatures and air quality are mild.",
+            "Open windows provide comfortable airflow without needing electricity.",
+        ),
+        (ActionCategory.NORMAL_OUTDOOR, BarrierReason.COST): (
+            "No special gear or cooling is needed during this mild window; simple fresh air and regular drinking water are enough.",
+            "Conditions stay comfortable with zero-cost everyday habits.",
+        ),
+        (ActionCategory.NORMAL_OUTDOOR, BarrierReason.CAREGIVING): (
+            "Keep family members comfortable indoors or in light fresh air; short errands can wait or run whenever convenient.",
+            "Weather and air remain mild across this block.",
+        ),
+        (ActionCategory.NORMAL_OUTDOOR, BarrierReason.CANNOT_LEAVE_ROOM): (
+            "Open windows for fresh natural airflow while outdoor air and temperature are comfortable.",
+            "Room ventilation gives fresh air without needing to step outside.",
+        ),
         (ActionCategory.AVOID_MIDDAY_HEAT, BarrierReason.WORK): (
             f"Do heavier tasks before 11:00 or during {hours_hint}, rest 10 min in shade each hour, "
             f"and sip water or ORS/salted chaas every 30 min. {SALT_FLUID_CAVEAT}",
