@@ -101,6 +101,7 @@ class CurrentStatusBanner(BaseModel):
     averaging_periods: dict[str, str] = Field(default_factory=dict)
     dominant_pollutant: str | None = None
     dominant_sub_index: int | None = None
+    sub_indices: dict[str, int] = Field(default_factory=dict)
     air_data_status: DataStatus
     air_assessment_label: str
     is_hybrid: bool = False

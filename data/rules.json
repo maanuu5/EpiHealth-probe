@@ -145,7 +145,7 @@
         "Use wet-cloth cooling on neck/wrists and watch for dizziness, nausea, or confusion."
       ],
       "dietary_hydration_guidance": [
-        "Drink WHO-standard ORS or homemade oral rehydration (nimbu-pani with salt and sugar), chaas/buttermilk, kokum sherbet, or sattu sharbat; avoid caffeinated, alcoholic, or very heavy oily meals."
+        "Drink WHO-standard ORS or homemade oral rehydration (nimbu-pani with salt and sugar), chaas/buttermilk, kokum sherbet, or sattu sharbat; avoid caffeinated, alcoholic, or very heavy oily meals. Follow your doctor's limits if on fluid or salt restrictions."
       ],
       "reference_basis": [
         "IMD / NDMA Heatwave Guidelines",
@@ -226,7 +226,7 @@
         "Dual cardiopulmonary and thermal load: avoid outdoor activity altogether; masks increase perceived heat strain, so stay indoors in cooled/filtered spaces."
       ],
       "dietary_hydration_guidance": [
-        "Combine electrolyte replenishment (ORS, nimbu-pani, chaas) with vitamin C/antioxidant foods (amla, citrus, cucumber); prefer room-temperature or mildly cool fluids rather than ice-cold drinks."
+        "Combine electrolyte replenishment (ORS, nimbu-pani, chaas) with vitamin C/antioxidant foods (amla, citrus, cucumber); prefer room-temperature or mildly cool fluids rather than ice-cold drinks. Follow your doctor's limits if on fluid or salt restrictions."
       ],
       "reference_basis": [
         "CPCB AQI Advisory",
@@ -261,13 +261,14 @@
       "severity": "CAUTION",
       "dietary_topic": "heat_electrolytes",
       "conditions": {
-        "hazard_zone_types_any": ["heat_island"]
+        "hazard_zone_types_any": ["heat_island"],
+        "apparent_temperature_c_min": 32.0
       },
       "precautions": [
         "You are inside a flagged urban heat-island zone: local street temperatures may be higher than nearby weather stations, so take shaded routes and carry water."
       ],
       "dietary_hydration_guidance": [
-        "Carry ORS, nimbu-pani, or chaas when transiting dense heat-island streets."
+        "Carry ORS, nimbu-pani, or chaas when transiting dense heat-island streets. Follow your doctor's limits if on fluid or salt restrictions."
       ],
       "reference_basis": [
         "EpiHealth Geofence Hazard Protocol",

@@ -241,3 +241,32 @@ def test_insufficient_cpcb_pollutants_reports_sub_indices_notice():
         rules=load_rules(),
     )
     assert any("cannot be calculated" in p.lower() for p in res.precautions)
+
+
+def test_heat_island_rule_skips_ors_on_mild_day_and_includes_caveat_when_warm():
+    rules = load_rules()
+    heat_zone = MatchedHazardZone(
+        zone_id="ahd_demo_heat_island_02",
+        name="Heat Island Zone",
+        hazard_type="heat_island",
+        severity=SafetyStatus.CAUTION,
+        is_synthetic_demo=True,
+    )
+
+    mild = evaluate_advisory(
+        _aqi(40),
+        WeatherObservation(temperature_c=26.0, apparent_temperature_c=26.0),
+        [heat_zone],
+        rules=rules,
+    )
+    assert "GEOFENCE_HEAT_ISLAND" not in mild.matched_rule_ids
+    assert not any("ORS" in d for d in mild.dietary_hydration_guidance)
+
+    warm = evaluate_advisory(
+        _aqi(40),
+        WeatherObservation(temperature_c=33.0, apparent_temperature_c=34.0),
+        [heat_zone],
+        rules=rules,
+    )
+    assert "GEOFENCE_HEAT_ISLAND" in warm.matched_rule_ids
+    assert any("ORS" in d and "salt restrictions" in d for d in warm.dietary_hydration_guidance)

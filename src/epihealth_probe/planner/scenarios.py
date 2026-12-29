@@ -154,6 +154,7 @@ def build_demo_scenario_plan(
                 if cpcb.prominent_pollutant
                 else None
             ),
+            sub_indices={k: s.sub_index for k, s in cpcb.sub_indices.items()},
             air_data_status=DataStatus.PROVISIONAL,
             air_assessment_label="Provisional Hybrid",
             is_hybrid=True,
@@ -241,6 +242,7 @@ def build_demo_scenario_plan(
                 if cpcb.prominent_pollutant
                 else None
             ),
+            sub_indices={k: s.sub_index for k, s in cpcb.sub_indices.items()},
             air_data_status=DataStatus.OFFICIAL,
             air_assessment_label="Valid 24h Ground",
             is_hybrid=False,
@@ -318,6 +320,7 @@ def build_demo_scenario_plan(
             averaging_periods=periods,
             dominant_pollutant=dom_sub.parameter,
             dominant_sub_index=dom_sub.sub_index,
+            sub_indices={k: s.sub_index for k, s in cpcb.sub_indices.items()},
             air_data_status=DataStatus.PROVISIONAL,
             air_assessment_label="Partial Ground (AQI Withheld)",
             is_hybrid=False,

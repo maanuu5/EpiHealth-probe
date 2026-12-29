@@ -60,7 +60,7 @@
           "AMC Orange Heat Alert Day (43.1-44.9 C): Strictly limit outdoor exertion from 11:00 to 16:00, take frequent shaded cooling breaks, and check on elderly neighbors or outdoor workers."
         ],
         "dietary_hydration_guidance": [
-          "Drink WHO-standard ORS or salted buttermilk (chaas), kokum/raw mango panna, or sattu sharbat every 30-45 minutes outdoors; avoid heavy fried meals, excess tea/coffee, and sugary sodas."
+          "Drink WHO-standard ORS or salted buttermilk (chaas), kokum/raw mango panna, or sattu sharbat every 30-45 minutes outdoors; avoid heavy fried meals, excess tea/coffee, and sugary sodas. Follow your doctor's limits if on fluid or salt restrictions."
         ]
       },
       {
@@ -73,7 +73,7 @@
           "AMC Red Extreme Heat Alert Day (>=45.0 C): Stay indoors in cooled/ventilated spaces during peak afternoon hours, halt strenuous outdoor work, and treat dizziness or confusion as a heatstroke emergency."
         ],
         "dietary_hydration_guidance": [
-          "Maintain continuous electrolyte intake (ORS, nimbu-pani with salt and sugar, chaas, coconut water) paired with light home-cooked vegetarian meals (moong dal khichdi, curd rice, hydrating vegetables)."
+          "Maintain continuous electrolyte intake (ORS, nimbu-pani with salt and sugar, chaas, coconut water) paired with light home-cooked vegetarian meals (moong dal khichdi, curd rice, hydrating vegetables). Follow your doctor's limits if on fluid or salt restrictions."
         ]
       }
     ]

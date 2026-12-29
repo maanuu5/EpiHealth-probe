@@ -389,6 +389,8 @@ def test_12_cpcb_averaging_and_withheld_note_passthrough(tmp_path):
     assert live_st["averaging_periods"]["co"] == "8h_rolling_max"
     assert live_st["averaging_periods"]["no2"] == "24h_mean"
     assert p_body["status"]["overall_aqi"] is None
+    assert p_body["status"]["sub_indices"]["pm25"] > 0
+    assert p_body["status"]["sub_indices"]["pm10"] > 0
     assert "at least 3 pollutants" in p_body["status"]["aqi_status_note"]
 
 

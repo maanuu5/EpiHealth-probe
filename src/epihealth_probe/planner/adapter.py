@@ -251,6 +251,7 @@ def _banner_from_report(report: ProbeLocationReport, *, city_name: str, city_id:
         averaging_periods=dict(prov.averaging_periods),
         dominant_pollutant=dom_param,
         dominant_sub_index=dom_sub_idx,
+        sub_indices={k: s.sub_index for k, s in cpcb.sub_indices.items()},
         air_data_status=air_status,
         air_assessment_label=assessment_label,
         is_hybrid=is_hybrid,
